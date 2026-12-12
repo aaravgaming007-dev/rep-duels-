@@ -1,11 +1,11 @@
-package fun.octadevs.repduels.data
+package `fun`.octadevs.repduels.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import fun.octadevs.repduels.cv.CompletedRep
-import fun.octadevs.repduels.cv.PushUpState
-import fun.octadevs.repduels.cv.PushUpType
-import fun.octadevs.repduels.cv.Sensitivity
+import `fun`.octadevs.repduels.cv.CompletedRep
+import `fun`.octadevs.repduels.cv.PushUpState
+import `fun`.octadevs.repduels.cv.PushUpType
+import `fun`.octadevs.repduels.cv.Sensitivity
 import io.socket.client.IO
 import io.socket.client.Socket
 import kotlinx.coroutines.Dispatchers

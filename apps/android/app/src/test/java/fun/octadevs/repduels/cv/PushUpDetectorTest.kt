@@ -1,4 +1,4 @@
-package fun.octadevs.repduels.cv
+package `fun`.octadevs.repduels.cv
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull

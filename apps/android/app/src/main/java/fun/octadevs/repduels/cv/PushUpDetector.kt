@@ -1,4 +1,4 @@
-package fun.octadevs.repduels.cv
+package `fun`.octadevs.repduels.cv
 
 import kotlin.math.PI
 import kotlin.math.abs
