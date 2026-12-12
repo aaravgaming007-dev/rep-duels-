@@ -25,7 +25,11 @@ jobs:
         with:
           gradle-version: "8.10.2"
 
-      - name: Run Unit Tests & Build Signed Release APK
+      - name: Run Native Unit Tests
+        working-directory: apps/android
+        run: gradle testReleaseUnitTest --no-daemon --stacktrace
+
+      - name: Build & Sign Native Release APK
         working-directory: apps/android
         run: |
           KEYSTORE_PATH="$RUNNER_TEMP/repduels-release.keystore"
@@ -45,12 +49,11 @@ jobs:
               -dname "CN=RepDuels, OU=OctaDevs, O=OctaDevs, L=Global, S=Global, C=US"
           fi
 
-          set -o pipefail
-          gradle testReleaseUnitTest assembleRelease --no-daemon --stacktrace \
+          gradle assembleRelease --no-daemon --stacktrace \
             -Pandroid.injected.signing.store.file="$KEYSTORE_PATH" \
             -Pandroid.injected.signing.store.password="$KS_PASS" \
             -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$KEY_PASS" 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+            -Pandroid.injected.signing.key.password="$KEY_PASS"
 
           ls -la app/build/outputs/apk/release/
           APK_FILE=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
