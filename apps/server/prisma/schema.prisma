@@ -1,0 +1,271 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AuthProvider {
+  EMAIL
+  GOOGLE
+}
+
+enum ChallengeMode {
+  PUSH_UP_DUEL
+}
+
+enum MatchStatus {
+  WAITING
+  COUNTDOWN
+  ACTIVE
+  COMPLETED
+  CANCELLED
+  FORFEITED
+}
+
+enum LeaderboardPeriod {
+  GLOBAL
+  WEEKLY
+  MONTHLY
+}
+
+enum QueueStatus {
+  SEARCHING
+  MATCHED
+  CANCELLED
+}
+
+enum ReportReason {
+  CHEATING
+  ABUSE
+  INAPPROPRIATE_VIDEO
+  OTHER
+}
+
+model User {
+  id           String       @id @default(cuid())
+  email        String       @unique
+  passwordHash String?
+  provider     AuthProvider @default(EMAIL)
+  googleId     String?      @unique
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  profile            UserProfile?
+  settings           UserSettings?
+  matchParticipations MatchParticipant[]
+  wonMatches         MatchResult[]      @relation("MatchWinner")
+  leaderboardEntries LeaderboardEntry[]
+  achievements       UserAchievement[]
+  notifications      Notification[]
+  queueEntries       MatchmakingQueue[]
+  blocksInitiated    UserBlock[]        @relation("Blocker")
+  blocksReceived     UserBlock[]        @relation("Blocked")
+  reportsSubmitted   UserReport[]       @relation("Reporter")
+  reportsReceived    UserReport[]       @relation("Reported")
+
+  @@index([email])
+}
+
+model UserProfile {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  username     String   @unique
+  country      String   @default("US") @db.VarChar(2)
+  avatarUrl    String?
+  bio          String?  @db.VarChar(240)
+  elo          Int      @default(1000)
+  rankTitle    String   @default("Contender")
+  totalMatches Int      @default(0)
+  wins         Int      @default(0)
+  losses       Int      @default(0)
+  draws        Int      @default(0)
+  totalReps    Int      @default(0)
+  bestMatchReps Int     @default(0)
+  winStreak    Int      @default(0)
+  bestStreak   Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([username])
+  @@index([country])
+  @@index([elo(sort: Desc)])
+  @@index([wins(sort: Desc)])
+  @@index([totalReps(sort: Desc)])
+}
+
+model UserSettings {
+  id                   String   @id @default(cuid())
+  userId               String   @unique
+  soundEnabled         Boolean  @default(true)
+  notificationsEnabled Boolean  @default(true)
+  publicProfile        Boolean  @default(true)
+  preferredDuration    Int      @default(60)
+  theme                String   @default("dark-crimson")
+  updatedAt            DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Match {
+  id              String        @id @default(cuid())
+  roomCode        String        @unique
+  mode            ChallengeMode @default(PUSH_UP_DUEL)
+  status          MatchStatus   @default(WAITING)
+  durationSeconds Int           @default(60)
+  startedAt       DateTime?
+  endedAt         DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  participants MatchParticipant[]
+  result       MatchResult?
+
+  @@index([status])
+  @@index([createdAt(sort: Desc)])
+}
+
+model MatchParticipant {
+  id              String   @id @default(cuid())
+  matchId         String
+  userId          String
+  verifiedReps    Int      @default(0)
+  rejectedReps    Int      @default(0)
+  avgConfidence   Float    @default(0)
+  isReady         Boolean  @default(false)
+  disconnected    Boolean  @default(false)
+  forfeited       Boolean  @default(false)
+  joinedAt        DateTime @default(now())
+
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, userId])
+  @@index([userId])
+  @@index([matchId])
+}
+
+model MatchResult {
+  id              String   @id @default(cuid())
+  matchId         String   @unique
+  winnerId        String?
+  isDraw          Boolean  @default(false)
+  repDifference   Int      @default(0)
+  durationSeconds Int
+  endReason       String   @default("TIME_UP")
+  createdAt       DateTime @default(now())
+
+  match  Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  winner User? @relation("MatchWinner", fields: [winnerId], references: [id], onDelete: SetNull)
+
+  @@index([winnerId])
+  @@index([createdAt(sort: Desc)])
+}
+
+model LeaderboardEntry {
+  id           String            @id @default(cuid())
+  userId       String
+  period       LeaderboardPeriod
+  periodKey    String
+  country      String            @db.VarChar(2)
+  wins         Int               @default(0)
+  losses       Int               @default(0)
+  totalMatches Int               @default(0)
+  verifiedReps Int               @default(0)
+  elo          Int               @default(1000)
+  updatedAt    DateTime          @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, period, periodKey])
+  @@index([period, periodKey, elo(sort: Desc)])
+  @@index([period, periodKey, country, elo(sort: Desc)])
+  @@index([period, periodKey, wins(sort: Desc)])
+}
+
+model Achievement {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  name        String
+  description String
+  icon        String
+  threshold   Int      @default(1)
+  category    String
+  createdAt   DateTime @default(now())
+
+  users UserAchievement[]
+}
+
+model UserAchievement {
+  id            String   @id @default(cuid())
+  userId        String
+  achievementId String
+  unlockedAt    DateTime @default(now())
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  achievement Achievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, achievementId])
+  @@index([userId])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String
+  title     String
+  message   String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read, createdAt(sort: Desc)])
+}
+
+model MatchmakingQueue {
+  id              String        @id @default(cuid())
+  userId          String
+  mode            ChallengeMode @default(PUSH_UP_DUEL)
+  durationSeconds Int           @default(60)
+  elo             Int           @default(1000)
+  status          QueueStatus   @default(SEARCHING)
+  joinedAt        DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, mode, joinedAt])
+  @@index([userId, status])
+}
+
+model UserBlock {
+  id        String   @id @default(cuid())
+  blockerId String
+  blockedId String
+  createdAt DateTime @default(now())
+
+  blocker User @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+}
+
+model UserReport {
+  id             String       @id @default(cuid())
+  reporterId     String
+  reportedUserId String
+  matchId        String?
+  reason         ReportReason
+  details        String?      @db.VarChar(500)
+  createdAt      DateTime     @default(now())
+
+  reporter User @relation("Reporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reported User @relation("Reported", fields: [reportedUserId], references: [id], onDelete: Cascade)
+
+  @@index([reportedUserId])
+}

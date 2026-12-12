@@ -1,0 +1,87 @@
+@import "tailwindcss";
+
+:root {
+  --ink: #12100d;
+  --ink-soft: #1b1916;
+  --ink-card: #1a1815;
+  --paper: #f5f0e8;
+  --paper-warm: #efe8dc;
+  --paper-card: #fbf8f2;
+  --white: #fffdf9;
+  --orange: #ff4d1c;
+  --orange-soft: #ff6a3d;
+  --orange-pale: rgba(255, 77, 28, 0.1);
+  --line: #d9d1c3;
+  --line-strong: #bfb5a2;
+  --muted: #5f5a52;
+  --muted-light: #8a847a;
+  --olive: #6b7c6a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  background-color: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-body), system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+::selection {
+  background: var(--orange);
+  color: #fff;
+}
+
+.font-display {
+  font-family: var(--font-display), Impact, "Arial Black", sans-serif;
+  letter-spacing: 0.02em;
+}
+
+.font-mono-num {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.panel-paper {
+  background: var(--paper-card);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+}
+
+.panel-ink {
+  background: var(--ink-card);
+  color: var(--paper);
+  border: 1px solid rgba(245, 240, 232, 0.14);
+  border-radius: 2px;
+}
+
+.btn-repduel {
+  background: var(--orange);
+  color: #fffdf9;
+  border-radius: 2px;
+  font-weight: 700;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.btn-repduel:hover {
+  background: #e53f10;
+}
+
+@keyframes ticker-scroll {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.ticker-animate {
+  display: flex;
+  width: max-content;
+  animation: ticker-scroll 28s linear infinite;
+}

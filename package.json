@@ -1,0 +1,28 @@
+{
+  "name": "repduel",
+  "version": "1.0.0",
+  "private": true,
+  "description": "REPDUEL — Global 1v1 Fitness PvP Platform",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n WEB,API -c red,cyan \"npm run dev --workspace=@repduel/web\" \"npm run dev --workspace=@repduel/server\"",
+    "dev:web": "npm run dev --workspace=@repduel/web",
+    "dev:server": "npm run dev --workspace=@repduel/server",
+    "build": "npm run build --workspace=@repduel/shared && npm run build --workspace=@repduel/server && npm run build --workspace=@repduel/web",
+    "test": "npm run test --workspace=@repduel/shared && npm run test --workspace=@repduel/server && npm run test --workspace=@repduel/web",
+    "lint": "npm run lint --workspace=@repduel/web && npm run lint --workspace=@repduel/server",
+    "db:generate": "npm run db:generate --workspace=@repduel/server",
+    "db:migrate": "npm run db:migrate --workspace=@repduel/server",
+    "db:push": "npm run db:push --workspace=@repduel/server"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.3"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
