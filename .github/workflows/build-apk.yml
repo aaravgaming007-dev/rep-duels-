@@ -26,9 +26,6 @@ jobs:
           distribution: "temurin"
           java-version: "21"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install dependencies
         run: npm install
 
@@ -97,7 +94,8 @@ jobs:
             -Pandroid.injected.signing.key.password="$KEY_PASS"
 
           ls -la app/build/outputs/apk/release/
-          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/RepDuels-release.apk
+          APK_FILE=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          cp "$APK_FILE" app/build/outputs/apk/release/RepDuels-release.apk
 
       - name: Upload RepDuels Release APK
         uses: actions/upload-artifact@v4
