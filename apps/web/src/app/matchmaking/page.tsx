@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import React, { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import { Loader2, Radar, ShieldCheck, Swords, X } from "lucide-react";
 import { MatchFoundPayload } from "@repduel/shared";
@@ -9,10 +9,21 @@ import { useAuth } from "@/context/AuthContext";
 import { getSocket } from "@/lib/socket/client";
 import { getFlagEmoji } from "@/components/CountryFlag";
 
-export default function MatchmakingPage() {
+const TIME_LIMITS = [
+  { label: "1 Min", seconds: 60 },
+  { label: "2 Min", seconds: 120 },
+  { label: "5 Min", seconds: 300 },
+  { label: "10 Min", seconds: 600 },
+  { label: "15 Min", seconds: 900 },
+];
+
+function MatchmakingInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { user, loading } = useAuth();
-  const [durationSeconds, setDurationSeconds] = useState(60);
+  const initialDuration = Number(searchParams.get("duration") ?? 60) || 60;
+
+  const [durationSeconds, setDurationSeconds] = useState(initialDuration);
   const [searching, setSearching] = useState(false);
   const [queuePosition, setQueuePosition] = useState<number | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -24,12 +35,6 @@ export default function MatchmakingPage() {
       router.replace("/auth/login");
     }
   }, [loading, user, router]);
-
-  useEffect(() => {
-    if (user?.settings?.preferredDuration) {
-      setDurationSeconds(user.settings.preferredDuration);
-    }
-  }, [user]);
 
   useEffect(() => {
     if (!searching) {
@@ -86,30 +91,31 @@ export default function MatchmakingPage() {
   };
 
   const cancelSearch = () => {
-    const socket = getSocket();
-    socket.emit("queue:leave");
+    getSocket().emit("queue:leave");
     setSearching(false);
   };
 
   if (loading || !user) {
-    return <div className="p-12 text-center text-sm text-[#5f5a52]">Loading matchmaking...</div>;
+    return <div className="p-12 text-center text-sm text-[#D5CEC2]">Loading matchmaking...</div>;
   }
 
   return (
-    <div className="mx-auto flex min-h-[calc(100vh-6rem)] max-w-2xl items-center px-4 py-12">
-      <div className="panel-paper w-full p-8 text-center">
-        <div className="mb-3 inline-flex items-center gap-2 rounded-[2px] bg-[#12100d] px-3 py-1 font-mono-num text-xs font-semibold uppercase tracking-widest text-[#f5f0e8]">
-          <Swords className="h-3.5 w-3.5 text-[#ff4d1c]" />
-          Push-Up Duel • 1v1 Ranked
+    <div className="mx-auto flex min-h-[calc(100vh-8rem)] max-w-md items-center px-5 py-8">
+      <div className="card-espresso w-full p-6 text-center">
+        <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-[#3A342F] bg-[#171412] px-3 py-1 font-mono-num text-[11px] uppercase tracking-widest text-[#D5CEC2]">
+          <Swords className="h-3.5 w-3.5 text-[#D9350B]" />
+          ONLINE 1V1 · PUSH-UP DUEL
         </div>
 
-        <h1 className="font-display text-4xl uppercase text-[#12100d]">MATCHMAKING</h1>
-        <p className="mt-2 text-sm text-[#5f5a52]">
-          Real-time global queue. You will be paired with an active opponent.
+        <h1 className="font-display text-4xl font-bold text-[#F2EDE4]">
+          Find <span className="italic text-[#D9350B]">Rival</span>
+        </h1>
+        <p className="mt-2 text-sm text-[#D5CEC2]">
+          Select your duel duration and enter the live global queue.
         </p>
 
         {error && (
-          <div className="mt-5 rounded-[2px] border border-[#ff4d1c] bg-[#ff4d1c]/10 px-4 py-3 text-sm font-medium text-[#ff4d1c]">
+          <div className="mt-5 rounded-2xl border border-[#D9350B] bg-[#D9350B]/15 px-4 py-3 text-sm text-[#F2EDE4]">
             {error}
           </div>
         )}
@@ -118,16 +124,16 @@ export default function MatchmakingPage() {
           <motion.div
             initial={{ scale: 0.95, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
-            className="panel-ink mt-8 p-6"
+            className="mt-6 rounded-2xl border border-[#D9350B] bg-[#171412] p-6"
           >
-            <div className="font-mono-num text-xs font-bold uppercase tracking-widest text-[#ff4d1c]">
+            <div className="font-mono-num text-xs uppercase tracking-widest text-[#D9350B]">
               Opponent Found!
             </div>
-            <div className="mt-3 font-display text-3xl uppercase text-[#f5f0e8]">
+            <div className="mt-3 font-display text-3xl font-bold text-[#F2EDE4]">
               {getFlagEmoji(matched.opponent.country)} {matched.opponent.username}
             </div>
-            <div className="mt-1 font-mono-num text-xs text-[#8a847a]">
-              {matched.opponent.elo} ELO • {matched.durationSeconds}s Match
+            <div className="mt-1 font-mono-num text-xs text-[#D5CEC2]">
+              {matched.opponent.elo} ELO • {matched.durationSeconds / 60} Min Match
             </div>
             <div className="mt-5 flex items-center justify-center gap-2 text-xs text-emerald-400">
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -136,65 +142,79 @@ export default function MatchmakingPage() {
           </motion.div>
         ) : searching ? (
           <div className="mt-8 space-y-6">
-            <div className="relative mx-auto flex h-32 w-32 items-center justify-center">
+            <div className="relative mx-auto flex h-28 w-28 items-center justify-center">
               <motion.div
                 animate={{ scale: [1, 1.35, 1], opacity: [0.6, 0.15, 0.6] }}
                 transition={{ duration: 1.8, repeat: Infinity }}
-                className="absolute inset-0 rounded-full border-2 border-[#ff4d1c]"
+                className="absolute inset-0 rounded-full border-2 border-[#D9350B]"
               />
-              <Radar className="h-12 w-12 text-[#ff4d1c] animate-spin" />
+              <Radar className="h-10 w-10 text-[#D9350B] animate-spin" />
             </div>
 
             <div>
-              <div className="font-display text-2xl uppercase text-[#12100d]">
-                SEARCHING FOR OPPONENT...
+              <div className="font-display text-2xl font-bold text-[#F2EDE4]">
+                Scanning Arena...
               </div>
-              <div className="font-mono-num mt-1 text-sm text-[#5f5a52]">
+              <div className="font-mono-num mt-1 text-xs text-[#D5CEC2]">
                 Elapsed: {elapsedSeconds}s {queuePosition ? `• Queue #${queuePosition}` : ""}
               </div>
             </div>
 
             <button
               onClick={cancelSearch}
-              className="inline-flex items-center gap-2 rounded-[2px] border border-[#12100d] bg-[#f5f0e8] px-6 py-3 text-sm font-bold text-[#12100d] transition hover:border-[#ff4d1c] hover:text-[#ff4d1c]"
+              className="inline-flex items-center gap-2 rounded-full border border-[#3A342F] bg-[#171412] px-6 py-3 text-xs font-bold uppercase text-[#F2EDE4] hover:border-[#D9350B]"
             >
               <X className="h-4 w-4" />
               Cancel Search
             </button>
           </div>
         ) : (
-          <div className="mt-8 space-y-6">
-            <div className="mx-auto max-w-xs text-left">
-              <label className="mb-1.5 block font-mono-num text-xs font-semibold uppercase tracking-wider text-[#5f5a52]">
-                Match Duration
+          <div className="mt-6 space-y-5">
+            <div className="text-left">
+              <label className="mb-2 block font-mono-num text-[11px] uppercase tracking-wider text-[#D5CEC2]">
+                Duel Time Limit
               </label>
-              <select
-                value={durationSeconds}
-                onChange={(e) => setDurationSeconds(Number(e.target.value))}
-                className="w-full rounded-[2px] border border-[#bfb5a2] bg-[#f5f0e8] px-4 py-3 text-sm text-[#12100d] outline-none focus:border-[#ff4d1c]"
-              >
-                <option value={30}>30 Seconds (Blitz)</option>
-                <option value={60}>60 Seconds (Standard)</option>
-                <option value={90}>90 Seconds (Endurance)</option>
-                <option value={120}>120 Seconds (Titan)</option>
-              </select>
+              <div className="grid grid-cols-5 gap-1.5">
+                {TIME_LIMITS.map((t) => (
+                  <button
+                    key={t.seconds}
+                    type="button"
+                    onClick={() => setDurationSeconds(t.seconds)}
+                    className={`rounded-full py-2 font-mono-num text-xs uppercase transition ${
+                      durationSeconds === t.seconds
+                        ? "bg-[#D9350B] text-white"
+                        : "border border-[#3A342F] bg-[#171412] text-[#D5CEC2]"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <button
               onClick={startSearch}
-              className="btn-repduel inline-flex w-full max-w-xs items-center justify-center gap-2.5 px-8 py-4 text-sm uppercase tracking-wider"
+              className="btn-vermilion flex w-full items-center justify-center gap-2 px-6 py-4 text-sm uppercase tracking-wider"
             >
               <Swords className="h-4 w-4" />
-              Find Opponent
+              Find Opponent ↗
             </button>
 
-            <div className="flex items-center justify-center gap-2 text-xs text-[#5f5a52]">
-              <ShieldCheck className="h-4 w-4 text-emerald-600" />
-              Ensure camera access is enabled before entering the duel room.
+            <div className="flex items-center justify-center gap-2 text-xs text-[#D5CEC2]">
+              <ShieldCheck className="h-4 w-4 text-[#1F6B45]" />
+              Camera & MediaPipe AI will activate in the Duel Arena.
             </div>
           </div>
         )}
       </div>
     </div>
+  );
+}
+
+export default function MatchmakingPage() {
+  return (
+    <Suspense fallback={<div className="p-12 text-center text-sm text-[#D5CEC2]">Loading...</div>}>
+      <MatchmakingInner />
+    </Suspense>
   );
 }

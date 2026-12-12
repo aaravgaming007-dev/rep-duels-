@@ -1,4 +1,4 @@
-name: Build RepDuels Android APK
+name: Build RepDuels Release APK
 
 on:
   push:
@@ -6,8 +6,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-apk:
-    name: Build Android Debug APK
+  build-release-apk:
+    name: Build Android Release APK
     runs-on: ubuntu-latest
 
     steps:
@@ -66,15 +66,41 @@ jobs:
           manifest_path.write_text(text)
           EOF
 
-      - name: Build Debug APK with Gradle
+      - name: Build & Sign Release APK with Gradle
         working-directory: apps/web/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleRelease --no-daemon
 
-      - name: Upload RepDuels APK Artifact
+          # Sign the unsigned release APK using keytool + apksigner so Android can install it directly
+          KEYSTORE_PATH="$RUNNER_TEMP/repduels-release.keystore"
+          if [ -n "${{ secrets.REPDUEL_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.REPDUEL_KEYSTORE_BASE64 }}" | base64 -d > "$KEYSTORE_PATH"
+            KS_PASS="${{ secrets.REPDUEL_KEYSTORE_PASS }}"
+            KEY_ALIAS="${{ secrets.REPDUEL_KEY_ALIAS }}"
+            KEY_PASS="${{ secrets.REPDUEL_KEY_PASS }}"
+          else
+            KS_PASS="repduels_release_2026"
+            KEY_ALIAS="repduels"
+            KEY_PASS="repduels_release_2026"
+            keytool -genkeypair -v -keystore "$KEYSTORE_PATH" -alias "$KEY_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KS_PASS" -keypass "$KEY_PASS" \
+              -dname "CN=RepDuels, OU=OctaDevs, O=OctaDevs, L=Global, S=Global, C=US"
+          fi
+
+          UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          SIGNED_APK="app/build/outputs/apk/release/RepDuels-release.apk"
+          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+
+          "$BUILD_TOOLS_DIR/zipalign" -v -p 4 "$UNSIGNED_APK" "app/build/outputs/apk/release/app-release-aligned.apk"
+          "$BUILD_TOOLS_DIR/apksigner" sign --ks "$KEYSTORE_PATH" \
+            --ks-pass "pass:$KS_PASS" --key-pass "pass:$KEY_PASS" --ks-key-alias "$KEY_ALIAS" \
+            --out "$SIGNED_APK" "app/build/outputs/apk/release/app-release-aligned.apk"
+
+      - name: Upload RepDuels Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: RepDuels-debug-apk
-          path: apps/web/android/app/build/outputs/apk/debug/app-debug.apk
+          name: RepDuels-release-apk
+          path: apps/web/android/app/build/outputs/apk/release/RepDuels-release.apk
           retention-days: 30

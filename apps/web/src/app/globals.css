@@ -1,21 +1,17 @@
 @import "tailwindcss";
 
 :root {
-  --ink: #12100d;
-  --ink-soft: #1b1916;
-  --ink-card: #1a1815;
-  --paper: #f5f0e8;
-  --paper-warm: #efe8dc;
-  --paper-card: #fbf8f2;
-  --white: #fffdf9;
-  --orange: #ff4d1c;
-  --orange-soft: #ff6a3d;
-  --orange-pale: rgba(255, 77, 28, 0.1);
-  --line: #d9d1c3;
-  --line-strong: #bfb5a2;
-  --muted: #5f5a52;
-  --muted-light: #8a847a;
-  --olive: #6b7c6a;
+  --primary: #D9350B;
+  --primary-pressed: #A82403;
+  --alabaster: #F2EDE4;
+  --travertine: #E7E2D9;
+  --espresso: #171412;
+  --espresso-surface: #231F1C;
+  --espresso-border: #3A342F;
+  --stone-muted: #615E57;
+  --stone-border: #D5CEC2;
+  --ochre: #9A6F28;
+  --success: #1F6B45;
 }
 
 * {
@@ -24,21 +20,21 @@
 
 html,
 body {
-  background-color: var(--paper);
-  color: var(--ink);
+  background-color: var(--espresso);
+  color: var(--alabaster);
   font-family: var(--font-body), system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
 }
 
 ::selection {
-  background: var(--orange);
-  color: #fff;
+  background: var(--primary);
+  color: #ffffff;
 }
 
-.font-display {
-  font-family: var(--font-display), Impact, "Arial Black", sans-serif;
-  letter-spacing: 0.02em;
+.font-display,
+.font-headline {
+  font-family: var(--font-display), Georgia, serif;
 }
 
 .font-mono-num {
@@ -46,42 +42,39 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.panel-paper {
-  background: var(--paper-card);
-  border: 1px solid var(--line);
-  border-radius: 2px;
+.card-espresso {
+  background-color: var(--espresso-surface);
+  border: 1px solid var(--espresso-border);
+  border-radius: 20px;
 }
 
-.panel-ink {
-  background: var(--ink-card);
-  color: var(--paper);
-  border: 1px solid rgba(245, 240, 232, 0.14);
-  border-radius: 2px;
-}
-
-.btn-repduel {
-  background: var(--orange);
-  color: #fffdf9;
-  border-radius: 2px;
+.btn-vermilion {
+  background-color: var(--primary);
+  color: #ffffff;
+  border-radius: 9999px;
   font-weight: 700;
-  transition: background 0.15s ease, transform 0.15s ease;
+  transition: background-color 180ms ease-out, transform 180ms ease-out;
 }
 
-.btn-repduel:hover {
-  background: #e53f10;
+.btn-vermilion:hover {
+  background-color: var(--primary-pressed);
 }
 
-@keyframes ticker-scroll {
-  0% {
-    transform: translateX(0);
+.btn-vermilion:active {
+  transform: scale(0.98);
+}
+
+@keyframes livePulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
   }
-  100% {
-    transform: translateX(-50%);
+  50% {
+    opacity: 0.45;
+    transform: scale(1.25);
   }
 }
 
-.ticker-animate {
-  display: flex;
-  width: max-content;
-  animation: ticker-scroll 28s linear infinite;
+.animate-live {
+  animation: livePulse 1.8s ease-in-out infinite;
 }

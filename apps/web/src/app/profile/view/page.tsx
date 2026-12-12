@@ -41,69 +41,69 @@ function PublicProfileInner() {
   }, [username]);
 
   if (error) {
-    return <div className="p-12 text-center text-sm font-medium text-[#ff4d1c]">{error}</div>;
+    return <div className="p-12 text-center text-sm text-[#D9350B]">{error}</div>;
   }
   if (!profile) {
-    return <div className="p-12 text-center text-sm text-[#5f5a52]">Loading player...</div>;
+    return <div className="p-12 text-center text-sm text-[#D5CEC2]">Loading player...</div>;
   }
 
   const winRate =
     profile.totalMatches > 0 ? Math.round((profile.wins / profile.totalMatches) * 100) : 0;
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
-      <div className="panel-ink mb-8 p-8">
-        <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
+    <div className="mx-auto max-w-2xl space-y-5 px-5 py-6">
+      <div className="card-espresso p-6">
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2">
               <span className="text-2xl">{getFlagEmoji(profile.country)}</span>
-              <h1 className="font-display text-4xl uppercase text-[#f5f0e8]">{profile.username}</h1>
+              <h1 className="font-display text-3xl font-bold text-[#F2EDE4]">{profile.username}</h1>
             </div>
-            <p className="mt-1 font-mono-num text-sm text-[#8a847a]">
-              <span className="font-bold text-[#ff4d1c]">{profile.rankTitle}</span> •{" "}
-              <span className="text-[#f5f0e8]">{profile.elo} ELO</span>
+            <p className="mt-1 font-mono-num text-xs text-[#D5CEC2]">
+              <span className="font-bold text-[#D9350B]">{profile.rankTitle}</span> •{" "}
+              <span className="text-[#F2EDE4]">{profile.elo} ELO</span>
             </p>
-            {profile.bio && <p className="mt-2 text-sm text-[#bfb5a2]">{profile.bio}</p>}
+            {profile.bio && <p className="mt-2 text-xs text-[#D5CEC2]">{profile.bio}</p>}
           </div>
 
-          <div className="grid grid-cols-3 gap-3 text-center">
-            <div className="rounded-[2px] border border-white/15 bg-[#12100d] px-4 py-3">
-              <div className="font-mono-num text-xl font-bold text-[#f5f0e8]">{profile.wins}</div>
-              <div className="font-mono-num text-[11px] uppercase text-[#8a847a]">Wins</div>
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-2xl border border-[#3A342F] bg-[#171412] px-3 py-2.5">
+              <div className="font-mono-num text-lg font-bold text-[#F2EDE4]">{profile.wins}</div>
+              <div className="font-mono-num text-[10px] uppercase text-[#D5CEC2]">Wins</div>
             </div>
-            <div className="rounded-[2px] border border-white/15 bg-[#12100d] px-4 py-3">
-              <div className="font-mono-num text-xl font-bold text-[#f5f0e8]">{winRate}%</div>
-              <div className="font-mono-num text-[11px] uppercase text-[#8a847a]">Win Rate</div>
+            <div className="rounded-2xl border border-[#3A342F] bg-[#171412] px-3 py-2.5">
+              <div className="font-mono-num text-lg font-bold text-[#F2EDE4]">{winRate}%</div>
+              <div className="font-mono-num text-[10px] uppercase text-[#D5CEC2]">Win</div>
             </div>
-            <div className="rounded-[2px] border border-white/15 bg-[#12100d] px-4 py-3">
-              <div className="font-mono-num text-xl font-bold text-[#ff4d1c]">
+            <div className="rounded-2xl border border-[#3A342F] bg-[#171412] px-3 py-2.5">
+              <div className="font-mono-num text-lg font-bold text-[#D9350B]">
                 {profile.totalReps}
               </div>
-              <div className="font-mono-num text-[11px] uppercase text-[#8a847a]">Reps</div>
+              <div className="font-mono-num text-[10px] uppercase text-[#D5CEC2]">Reps</div>
             </div>
           </div>
         </div>
       </div>
 
-      <div className="panel-paper p-6">
-        <div className="mb-4 flex items-center gap-2">
-          <Award className="h-5 w-5 text-[#ff4d1c]" />
-          <h2 className="font-display text-2xl uppercase text-[#12100d]">ACHIEVEMENTS</h2>
+      <div className="card-espresso p-5">
+        <div className="mb-3 flex items-center gap-2">
+          <Award className="h-5 w-5 text-[#D9350B]" />
+          <h2 className="font-display text-2xl font-bold text-[#F2EDE4]">Achievements</h2>
         </div>
         {profile.user.achievements.length === 0 ? (
-          <p className="text-sm text-[#5f5a52]">No achievements unlocked yet.</p>
+          <p className="text-xs text-[#D5CEC2]">No achievements unlocked yet.</p>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-2.5 sm:grid-cols-2">
             {profile.user.achievements.map((ua) => (
               <div
                 key={ua.achievement.code}
-                className="rounded-[2px] border border-[#d9d1c3] bg-[#f5f0e8] p-4"
+                className="rounded-2xl border border-[#3A342F] bg-[#171412] p-3.5"
               >
-                <div className="flex items-center gap-2 font-bold text-[#12100d]">
-                  <Trophy className="h-4 w-4 text-[#ff4d1c]" />
+                <div className="flex items-center gap-2 text-sm font-bold text-[#F2EDE4]">
+                  <Trophy className="h-4 w-4 text-[#D9350B]" />
                   {ua.achievement.name}
                 </div>
-                <p className="mt-1 text-xs text-[#5f5a52]">{ua.achievement.description}</p>
+                <p className="mt-1 text-xs text-[#D5CEC2]">{ua.achievement.description}</p>
               </div>
             ))}
           </div>
@@ -115,7 +115,7 @@ function PublicProfileInner() {
 
 export default function PublicProfilePage() {
   return (
-    <Suspense fallback={<div className="p-12 text-center text-sm text-[#5f5a52]">Loading player...</div>}>
+    <Suspense fallback={<div className="p-12 text-center text-sm text-[#D5CEC2]">Loading player...</div>}>
       <PublicProfileInner />
     </Suspense>
   );

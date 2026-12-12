@@ -2,7 +2,7 @@
 
 import React, { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Activity, AlertTriangle, Camera, CheckCircle2, LogOut, Wifi, WifiOff } from "lucide-react";
+import { AlertTriangle, CheckCircle2, LogOut, Wifi, WifiOff } from "lucide-react";
 import {
   MatchFoundPayload,
   MatchStateSnapshot,
@@ -27,7 +27,7 @@ function DuelArenaInner() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
-  const detectorRef = useRef<PushUpDetector>(new PushUpDetector());
+  const detectorRef = useRef<PushUpDetector>(new PushUpDetector("NORMAL"));
   const rafRef = useRef<number | null>(null);
 
   const [snapshot, setSnapshot] = useState<MatchStateSnapshot | null>(null);
@@ -35,7 +35,6 @@ function DuelArenaInner() {
   const [timeRemaining, setTimeRemaining] = useState<number>(60);
   const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
-  const [aiStatus, setAiStatus] = useState<string>("Initializing MediaPipe...");
   const [poseState, setPoseState] = useState<PushUpState>("UP_POSITION");
   const [aiConfidence, setAiConfidence] = useState<number>(0);
   const [framingIssue, setFramingIssue] = useState<string | null>(null);
@@ -73,7 +72,6 @@ function DuelArenaInner() {
 
         const landmarker = await getPoseLandmarker();
         if (cancelled) return;
-        setAiStatus("AI Pose Tracking Active");
 
         let lastVideoTime = -1;
         let lastTelemetrySent = 0;
@@ -91,8 +89,7 @@ function DuelArenaInner() {
 
             if (video.currentTime !== lastVideoTime) {
               lastVideoTime = video.currentTime;
-              const now = performance.now();
-              const result = landmarker.detectForVideo(video, now);
+              const result = landmarker.detectForVideo(video, performance.now());
               const landmarks = result.landmarks?.[0] ?? [];
 
               const analysis = detectorRef.current.processLandmarks(landmarks, Date.now());
@@ -135,7 +132,6 @@ function DuelArenaInner() {
             ? `Camera access failed: ${err.message}`
             : "Camera permission denied or unavailable"
         );
-        setAiStatus("Pose Detection Offline");
       }
     }
 
@@ -161,19 +157,12 @@ function DuelArenaInner() {
       }
     };
 
-    const onCountdown = (data: { secondsRemaining: number }) => {
-      setCountdown(data.secondsRemaining);
-    };
-
-    const onTick = (data: { secondsRemaining: number }) => {
-      setTimeRemaining(data.secondsRemaining);
-    };
-
+    const onCountdown = (data: { secondsRemaining: number }) => setCountdown(data.secondsRemaining);
+    const onTick = (data: { secondsRemaining: number }) => setTimeRemaining(data.secondsRemaining);
     const onRepRejected = (data: { reason: string }) => {
       setRepWarning(data.reason);
       setTimeout(() => setRepWarning(null), 2500);
     };
-
     const onCompleted = (data: MatchStateSnapshot) => {
       setSnapshot(data);
       router.push(`/results?id=${encodeURIComponent(matchId)}`);
@@ -282,171 +271,183 @@ function DuelArenaInner() {
   };
 
   if (loading || !user) {
-    return <div className="p-12 text-center text-sm text-[#5f5a52]">Entering Duel Arena...</div>;
+    return <div className="p-12 text-center text-sm text-[#D5CEC2]">Entering Duel Arena...</div>;
   }
 
   const me = snapshot?.participants.find((p) => p.userId === user.id);
   const opponent = snapshot?.participants.find((p) => p.userId !== user.id);
+  const myReps = me?.reps ?? 0;
+  const oppReps = opponent?.reps ?? 0;
+  const maxRef = Math.max(20, myReps, oppReps);
+
+  const mm = String(Math.floor(timeRemaining / 60)).padStart(2, "0");
+  const ss = String(timeRemaining % 60).padStart(2, "0");
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#12100d] text-[#f5f0e8]">
-      {/* Center Match HUD Header */}
-      <div className="border-b border-white/10 bg-[#1a1815] px-4 py-3">
-        <div className="mx-auto flex max-w-7xl items-center justify-between">
-          <div className="flex items-center gap-2 font-mono-num text-xs font-bold uppercase tracking-widest text-[#ff4d1c]">
-            <span className="h-2 w-2 rounded-full bg-[#ff4d1c] animate-pulse" />
-            PUSH-UP DUEL
-          </div>
+    <main className="relative flex min-h-screen flex-col justify-between overflow-hidden bg-[#171412] p-4">
+      {/* Gallery Corner Reticles */}
+      <div className="pointer-events-none absolute left-3 top-3 z-20 h-7 w-7 rounded-tl-sm border-l-2 border-t-2 border-[#D9350B]" />
+      <div className="pointer-events-none absolute right-3 top-3 z-20 h-7 w-7 rounded-tr-sm border-r-2 border-t-2 border-[#D9350B]" />
 
-          <div className="flex items-center gap-4">
-            <span className="font-mono-num text-xs font-bold uppercase tracking-widest text-[#8a847a]">
-              {snapshot?.status === "COUNTDOWN"
-                ? `STARTING IN ${countdown}s`
-                : snapshot?.status === "ACTIVE"
-                ? "LIVE MATCH"
-                : "PRE-DUEL CHECK"}
-            </span>
-            <div className="font-mono-num rounded-[2px] border border-[#ff4d1c] bg-[#ff4d1c]/15 px-3.5 py-1 text-xl font-bold text-[#f5f0e8]">
-              {String(Math.floor(timeRemaining / 60)).padStart(2, "0")}:
-              {String(timeRemaining % 60).padStart(2, "0")}
-            </div>
-          </div>
+      {/* Top Frosted Glass Telemetry Bar */}
+      <header className="relative z-10 flex items-center justify-between gap-2 pb-3">
+        <div className="inline-flex items-center gap-2 rounded-full border border-[#F2EDE4]/20 bg-[#171412]/80 px-3 py-1.5 backdrop-blur-xl">
+          <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#D9350B] animate-live" />
+          <span className="font-mono-num text-[11px] uppercase text-[#F2EDE4]">
+            {cameraReady ? "POSE LOCKED" : "CAMERA..."}
+          </span>
+        </div>
 
+        <span className="rounded-full border border-[#F2EDE4]/20 bg-[#171412]/80 px-3 py-1.5 font-mono-num text-[11px] uppercase text-[#F2EDE4] backdrop-blur-xl">
+          {snapshot?.status === "COUNTDOWN"
+            ? `START IN ${countdown}S`
+            : snapshot?.status === "ACTIVE"
+            ? "ONLINE 1V1"
+            : "PRE-DUEL"}
+        </span>
+
+        <div className="flex items-center gap-2">
+          <span className="rounded-full border border-[#F2EDE4]/20 bg-[#171412]/80 px-3 py-1.5 font-mono-num text-xs uppercase text-[#F2EDE4] backdrop-blur-xl tabular-nums">
+            {mm}:{ss} LEFT
+          </span>
           <button
+            type="button"
             onClick={handleForfeit}
-            className="inline-flex items-center gap-1.5 rounded-[2px] border border-white/15 px-3 py-1.5 text-xs font-bold text-[#f5f0e8] hover:border-[#ff4d1c] hover:text-[#ff4d1c]"
+            aria-label="Exit duel"
+            className="flex h-8 w-8 items-center justify-center rounded-full border border-[#F2EDE4]/20 bg-[#171412]/80 text-[#F2EDE4]"
           >
             <LogOut className="h-3.5 w-3.5" />
-            Exit
           </button>
         </div>
-      </div>
+      </header>
 
-      {/* Main Split-Screen Arena (Desktop) / Compact Vertical (Mobile) */}
-      <div className="mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-2">
-        {/* LEFT: Current User */}
-        <div className="panel-ink relative flex flex-col overflow-hidden">
-          <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
-            <div className="flex items-center gap-2">
-              <span>{getFlagEmoji(user.profile.country)}</span>
-              <span className="font-bold text-[#f5f0e8]">{user.profile.username} (YOU)</span>
+      {/* Split-Screen Video Viewfinders */}
+      <div className="relative z-10 grid flex-1 grid-cols-1 gap-3 lg:grid-cols-2">
+        {/* Local Player */}
+        <div className="relative overflow-hidden rounded-2xl border border-[#3A342F] bg-black">
+          <video
+            ref={localVideoRef}
+            muted
+            playsInline
+            className="h-full w-full -scale-x-100 object-cover"
+          />
+          <canvas
+            ref={canvasRef}
+            className="pointer-events-none absolute inset-0 h-full w-full -scale-x-100"
+          />
+
+          <div className="absolute left-3 top-3 rounded-full bg-[#171412]/80 px-3 py-1 font-mono-num text-[11px] text-[#F2EDE4] backdrop-blur-md">
+            {getFlagEmoji(user.profile.country)} {user.profile.username} (YOU)
+          </div>
+
+          <div className="absolute right-3 top-3 rounded-2xl border border-[#F2EDE4]/20 bg-[#171412]/80 px-4 py-2 text-center backdrop-blur-md">
+            <div className="font-display text-4xl font-bold text-[#D9350B] tabular-nums">
+              {myReps}
             </div>
-            <div className="font-mono-num text-3xl font-bold text-[#ff4d1c]">
-              {me?.reps ?? 0} <span className="text-xs font-normal text-[#8a847a]">REPS</span>
+            <div className="font-mono-num text-[10px] uppercase text-[#D5CEC2]">REPS</div>
+          </div>
+
+          {cameraError && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#171412]/90 p-6 text-center">
+              <AlertTriangle className="mb-2 h-7 w-7 text-[#D9350B]" />
+              <p className="text-sm text-[#F2EDE4]">{cameraError}</p>
             </div>
-          </div>
+          )}
 
-          <div className="relative aspect-video w-full flex-1 bg-black">
-            <video
-              ref={localVideoRef}
-              muted
-              playsInline
-              className="h-full w-full object-cover -scale-x-100"
-            />
-            <canvas
-              ref={canvasRef}
-              className="pointer-events-none absolute inset-0 h-full w-full -scale-x-100"
-            />
+          {framingIssue && !cameraError && (
+            <div className="absolute bottom-3 left-3 right-3 rounded-full bg-[#171412]/85 px-4 py-1.5 text-center font-mono-num text-[11px] text-amber-300">
+              {framingIssue}
+            </div>
+          )}
 
-            {cameraError && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/85 p-6 text-center">
-                <AlertTriangle className="mb-2 h-8 w-8 text-[#ff4d1c]" />
-                <p className="text-sm font-semibold text-[#f5f0e8]">{cameraError}</p>
-              </div>
-            )}
-
-            {framingIssue && !cameraError && (
-              <div className="absolute bottom-3 left-3 right-3 rounded-[2px] border border-amber-500/40 bg-black/80 px-3 py-2 text-xs text-amber-300">
-                {framingIssue}
-              </div>
-            )}
-
-            {repWarning && (
-              <div className="absolute top-3 left-3 right-3 rounded-[2px] border border-[#ff4d1c] bg-black/85 px-3 py-2 text-xs text-[#ff4d1c]">
-                Rep rejected: {repWarning}
-              </div>
-            )}
-          </div>
-
-          <div className="flex items-center justify-between border-t border-white/10 px-4 py-2.5 font-mono-num text-xs text-[#8a847a]">
-            <span>STATE: {poseState}</span>
-            <span>AI CONFIDENCE: {Math.round(aiConfidence * 100)}%</span>
-          </div>
+          {repWarning && (
+            <div className="absolute bottom-12 left-3 right-3 rounded-full bg-[#D9350B]/90 px-4 py-1.5 text-center font-mono-num text-[11px] text-white">
+              {repWarning}
+            </div>
+          )}
         </div>
 
-        {/* RIGHT: Opponent */}
-        <div className="panel-ink relative flex flex-col overflow-hidden">
-          <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
-            <div className="flex items-center gap-2">
-              <span>{getFlagEmoji(opponent?.country ?? "US")}</span>
-              <span className="font-bold text-[#f5f0e8]">
-                {opponent?.username ?? "Waiting for Opponent..."}
+        {/* Opponent Player */}
+        <div className="relative overflow-hidden rounded-2xl border border-[#3A342F] bg-black">
+          <video ref={remoteVideoRef} autoPlay playsInline className="h-full w-full object-cover" />
+
+          <div className="absolute left-3 top-3 flex items-center gap-2 rounded-full bg-[#171412]/80 px-3 py-1 font-mono-num text-[11px] text-[#F2EDE4] backdrop-blur-md">
+            {opponent?.connected ? (
+              <Wifi className="h-3.5 w-3.5 text-emerald-400" />
+            ) : (
+              <WifiOff className="h-3.5 w-3.5 text-[#D9350B]" />
+            )}
+            {getFlagEmoji(opponent?.country ?? "US")} {opponent?.username ?? "OPPONENT"}
+          </div>
+
+          <div className="absolute right-3 top-3 rounded-2xl border border-[#F2EDE4]/20 bg-[#171412]/80 px-4 py-2 text-center backdrop-blur-md">
+            <div className="font-display text-4xl font-bold text-[#F2EDE4] tabular-nums">
+              {oppReps}
+            </div>
+            <div className="font-mono-num text-[10px] uppercase text-[#D5CEC2]">REPS</div>
+          </div>
+
+          {rtcState !== "connected" && (
+            <div className="absolute inset-0 flex items-center justify-center bg-[#171412]/65">
+              <span className="font-mono-num text-xs uppercase text-[#D5CEC2]">
+                WebRTC: {rtcState}
               </span>
             </div>
-            <div className="font-mono-num text-3xl font-bold text-[#f5f0e8]">
-              {opponent?.reps ?? 0} <span className="text-xs font-normal text-[#8a847a]">REPS</span>
-            </div>
-          </div>
-
-          <div className="relative aspect-video w-full flex-1 bg-black">
-            <video ref={remoteVideoRef} autoPlay playsInline className="h-full w-full object-cover" />
-            {rtcState !== "connected" && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/75 text-center">
-                <p className="font-mono-num text-xs uppercase tracking-widest text-[#8a847a]">
-                  WebRTC Video: {rtcState}
-                </p>
-              </div>
-            )}
-          </div>
-
-          <div className="flex items-center justify-between border-t border-white/10 px-4 py-2.5 font-mono-num text-xs text-[#8a847a]">
-            <span className="flex items-center gap-1.5">
-              {opponent?.connected ? (
-                <Wifi className="h-3.5 w-3.5 text-emerald-400" />
-              ) : (
-                <WifiOff className="h-3.5 w-3.5 text-[#ff4d1c]" />
-              )}
-              {opponent?.connected ? "Opponent Connected" : "Opponent Disconnected"}
-            </span>
-            <span>STATE: {opponent?.poseState ?? "WAITING"}</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Bottom Control & Status Bar */}
-      <div className="border-t border-white/10 bg-[#1a1815] px-4 py-3">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-4 font-mono-num text-xs text-[#8a847a]">
-            <span className="flex items-center gap-1.5">
-              <Camera className={`h-4 w-4 ${cameraReady ? "text-emerald-400" : "text-[#ff4d1c]"}`} />
-              {cameraReady ? "Camera Ready" : "Camera Pending"}
-            </span>
-            <span className="flex items-center gap-1.5">
-              <Activity className="h-4 w-4 text-[#ff4d1c]" />
-              {aiStatus}
-            </span>
-            <span>WebRTC: {rtcState}</span>
-          </div>
-
-          {snapshot?.status === "WAITING" && (
-            <button
-              onClick={handleReady}
-              disabled={!cameraReady || hasSignaledReady}
-              className="btn-repduel inline-flex items-center gap-2 px-6 py-2.5 text-sm uppercase tracking-wider disabled:opacity-50"
-            >
-              <CheckCircle2 className="h-4 w-4" />
-              {hasSignaledReady ? "Waiting for Opponent..." : "I Am Ready"}
-            </button>
           )}
         </div>
       </div>
-    </div>
+
+      {/* Bottom Frosted Glass Dual Progress Card */}
+      <footer className="relative z-10 mt-3 flex flex-col gap-3 rounded-2xl border border-[#F2EDE4]/20 bg-[#231F1C]/85 p-4 backdrop-blur-xl">
+        <div className="space-y-1">
+          <div className="flex justify-between font-mono-num text-[11px] uppercase text-[#F2EDE4]">
+            <span>YOU: {myReps} REPS</span>
+            <span>
+              {poseState} · {Math.round(aiConfidence * 100)}% FORM
+            </span>
+          </div>
+          <div className="h-2.5 w-full overflow-hidden rounded-full border border-[#3A342F] bg-[#171412]">
+            <div
+              className="h-full rounded-full bg-[#D9350B] transition-all"
+              style={{ width: `${Math.min(100, Math.round((myReps / maxRef) * 100))}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="space-y-1">
+          <div className="flex justify-between font-mono-num text-[11px] uppercase text-[#D5CEC2]">
+            <span>
+              @{opponent?.username ?? "OPPONENT"}: {oppReps} REPS
+            </span>
+            <span>{opponent?.poseState ?? "WAITING"}</span>
+          </div>
+          <div className="h-2.5 w-full overflow-hidden rounded-full border border-[#3A342F] bg-[#171412]">
+            <div
+              className="h-full rounded-full bg-[#F2EDE4] transition-all"
+              style={{ width: `${Math.min(100, Math.round((oppReps / maxRef) * 100))}%` }}
+            />
+          </div>
+        </div>
+
+        {snapshot?.status === "WAITING" && (
+          <button
+            type="button"
+            onClick={handleReady}
+            disabled={!cameraReady || hasSignaledReady}
+            className="btn-vermilion flex w-full items-center justify-center gap-2 py-3 text-xs uppercase tracking-wider disabled:opacity-50"
+          >
+            <CheckCircle2 className="h-4 w-4" />
+            {hasSignaledReady ? "Waiting for Opponent..." : "I Am Ready · Start Countdown"}
+          </button>
+        )}
+      </footer>
+    </main>
   );
 }
 
 export default function DuelArenaPage() {
   return (
-    <Suspense fallback={<div className="p-12 text-center text-sm text-[#5f5a52]">Loading Duel Arena...</div>}>
+    <Suspense fallback={<div className="p-12 text-center text-sm text-[#D5CEC2]">Loading Duel Arena...</div>}>
       <DuelArenaInner />
     </Suspense>
   );

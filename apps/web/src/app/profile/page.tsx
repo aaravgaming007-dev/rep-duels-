@@ -64,7 +64,7 @@ export default function MyProfilePage() {
   }, [user]);
 
   if (loading || !user) {
-    return <div className="p-12 text-center text-sm text-[#5f5a52]">Loading profile...</div>;
+    return <div className="p-12 text-center text-sm text-[#D5CEC2]">Loading profile...</div>;
   }
 
   const p = data ?? {
@@ -74,11 +74,11 @@ export default function MyProfilePage() {
   const winRate = p.totalMatches > 0 ? Math.round((p.wins / p.totalMatches) * 100) : 0;
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
-      <div className="panel-ink mb-8 p-6 sm:p-8">
-        <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-5">
-            <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-[2px] border border-[#ff4d1c] bg-[#12100d] text-2xl font-bold text-[#f5f0e8]">
+    <div className="mx-auto max-w-2xl space-y-5 px-5 py-6">
+      <div className="card-espresso p-6">
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-4">
+            <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-full border border-[#D9350B] bg-[#171412] text-xl font-bold text-[#F2EDE4]">
               {p.avatarUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={p.avatarUrl} alt={p.username} className="h-full w-full object-cover" />
@@ -87,55 +87,55 @@ export default function MyProfilePage() {
               )}
             </div>
             <div>
-              <div className="flex items-center gap-2.5">
-                <span className="text-2xl">{getFlagEmoji(p.country)}</span>
-                <h1 className="font-display text-4xl uppercase text-[#f5f0e8]">{p.username}</h1>
+              <div className="flex items-center gap-2">
+                <span className="text-xl">{getFlagEmoji(p.country)}</span>
+                <h1 className="font-display text-3xl font-bold text-[#F2EDE4]">{p.username}</h1>
               </div>
-              <div className="mt-1 flex items-center gap-3 font-mono-num text-sm">
-                <span className="font-bold text-[#ff4d1c]">{p.rankTitle}</span>
-                <span className="text-[#8a847a]">{p.elo} ELO</span>
+              <div className="mt-1 flex items-center gap-3 font-mono-num text-xs">
+                <span className="font-bold text-[#D9350B]">{p.rankTitle}</span>
+                <span className="text-[#D5CEC2]">{p.elo} ELO</span>
               </div>
-              {p.bio && <p className="mt-2 text-sm text-[#bfb5a2]">{p.bio}</p>}
+              {p.bio && <p className="mt-2 text-xs text-[#D5CEC2]">{p.bio}</p>}
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3 text-center">
-            <div className="rounded-[2px] border border-white/15 bg-[#12100d] px-4 py-3">
-              <div className="font-mono-num text-xl font-bold text-[#f5f0e8]">{p.wins}</div>
-              <div className="font-mono-num text-[11px] uppercase text-[#8a847a]">Wins</div>
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-2xl border border-[#3A342F] bg-[#171412] px-3 py-2.5">
+              <div className="font-mono-num text-lg font-bold text-[#F2EDE4]">{p.wins}</div>
+              <div className="font-mono-num text-[10px] uppercase text-[#D5CEC2]">Wins</div>
             </div>
-            <div className="rounded-[2px] border border-white/15 bg-[#12100d] px-4 py-3">
-              <div className="font-mono-num text-xl font-bold text-[#f5f0e8]">{winRate}%</div>
-              <div className="font-mono-num text-[11px] uppercase text-[#8a847a]">Win Rate</div>
+            <div className="rounded-2xl border border-[#3A342F] bg-[#171412] px-3 py-2.5">
+              <div className="font-mono-num text-lg font-bold text-[#F2EDE4]">{winRate}%</div>
+              <div className="font-mono-num text-[10px] uppercase text-[#D5CEC2]">Win</div>
             </div>
-            <div className="rounded-[2px] border border-white/15 bg-[#12100d] px-4 py-3">
-              <div className="font-mono-num text-xl font-bold text-[#ff4d1c]">{p.totalReps}</div>
-              <div className="font-mono-num text-[11px] uppercase text-[#8a847a]">Reps</div>
+            <div className="rounded-2xl border border-[#3A342F] bg-[#171412] px-3 py-2.5">
+              <div className="font-mono-num text-lg font-bold text-[#D9350B]">{p.totalReps}</div>
+              <div className="font-mono-num text-[10px] uppercase text-[#D5CEC2]">Reps</div>
             </div>
           </div>
         </div>
       </div>
 
       {/* Achievements */}
-      <div className="panel-paper mb-8 p-6">
-        <div className="mb-4 flex items-center gap-2">
-          <Award className="h-5 w-5 text-[#ff4d1c]" />
-          <h2 className="font-display text-2xl uppercase text-[#12100d]">ACHIEVEMENT BADGES</h2>
+      <div className="card-espresso p-5">
+        <div className="mb-3 flex items-center gap-2">
+          <Award className="h-5 w-5 text-[#D9350B]" />
+          <h2 className="font-display text-2xl font-bold text-[#F2EDE4]">Achievements</h2>
         </div>
         {p.user.achievements.length === 0 ? (
-          <p className="text-sm text-[#5f5a52]">Complete duels to unlock competitive badges.</p>
+          <p className="text-xs text-[#D5CEC2]">Complete duels to unlock competitive badges.</p>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
+          <div className="grid gap-2.5 sm:grid-cols-2">
             {p.user.achievements.map((ua) => (
               <div
                 key={ua.achievement.code}
-                className="rounded-[2px] border border-[#ff4d1c]/40 bg-[#f5f0e8] p-4"
+                className="rounded-2xl border border-[#D9350B]/40 bg-[#171412] p-3.5"
               >
-                <div className="flex items-center gap-2 font-bold text-[#12100d]">
-                  <Trophy className="h-4 w-4 text-[#ff4d1c]" />
+                <div className="flex items-center gap-2 text-sm font-bold text-[#F2EDE4]">
+                  <Trophy className="h-4 w-4 text-[#D9350B]" />
                   {ua.achievement.name}
                 </div>
-                <p className="mt-1 text-xs text-[#5f5a52]">{ua.achievement.description}</p>
+                <p className="mt-1 text-xs text-[#D5CEC2]">{ua.achievement.description}</p>
               </div>
             ))}
           </div>
@@ -143,27 +143,27 @@ export default function MyProfilePage() {
       </div>
 
       {/* Match History */}
-      <div className="panel-paper p-6">
-        <div className="mb-4 flex items-center gap-2">
-          <Flame className="h-5 w-5 text-[#ff4d1c]" />
-          <h2 className="font-display text-2xl uppercase text-[#12100d]">MATCH HISTORY</h2>
+      <div className="card-espresso p-5">
+        <div className="mb-3 flex items-center gap-2">
+          <Flame className="h-5 w-5 text-[#D9350B]" />
+          <h2 className="font-display text-2xl font-bold text-[#F2EDE4]">Match History</h2>
         </div>
         {p.user.matchParticipations.length === 0 ? (
-          <p className="text-sm text-[#5f5a52]">No matches recorded yet.</p>
+          <p className="text-xs text-[#D5CEC2]">No matches recorded yet.</p>
         ) : (
-          <div className="space-y-2.5">
+          <div className="space-y-2">
             {p.user.matchParticipations.map((mp) => (
               <div
                 key={mp.matchId}
-                className="flex items-center justify-between rounded-[2px] border border-[#d9d1c3] bg-[#f5f0e8] px-4 py-3 text-sm"
+                className="flex items-center justify-between rounded-2xl border border-[#3A342F] bg-[#171412] px-4 py-3 text-sm"
               >
                 <div>
-                  <span className="font-bold text-[#12100d]">Push-Up Duel</span>
-                  <span className="ml-2 font-mono-num text-xs text-[#5f5a52]">
+                  <span className="font-bold text-[#F2EDE4]">Push-Up Duel</span>
+                  <span className="ml-2 font-mono-num text-xs text-[#D5CEC2]">
                     {mp.match.durationSeconds}s
                   </span>
                 </div>
-                <div className="font-mono-num font-bold text-[#12100d]">
+                <div className="font-mono-num font-bold text-[#F2EDE4]">
                   {mp.verifiedReps} reps
                 </div>
               </div>
