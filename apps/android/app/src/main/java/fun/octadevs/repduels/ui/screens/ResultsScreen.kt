@@ -28,10 +28,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import `fun`.octadevs.repduels.ai.NvidiaAiCoach
+import `fun`.octadevs.repduels.cv.ExerciseType
 import `fun`.octadevs.repduels.cv.PushUpType
 import `fun`.octadevs.repduels.ui.components.GalleryBadge
 import `fun`.octadevs.repduels.ui.theme.PillShape
@@ -40,6 +48,7 @@ import `fun`.octadevs.repduels.ui.theme.RepDuelsColors
 data class SessionResultData(
     val isOnline: Boolean,
     val pushupType: PushUpType,
+    val exerciseType: ExerciseType = ExerciseType.fromPushUpType(pushupType),
     val myReps: Int,
     val durationSeconds: Int,
     val avgAlignment: Float,
@@ -52,10 +61,27 @@ data class SessionResultData(
 @Composable
 fun ResultsScreen(
     result: SessionResultData,
+    aiCoachEnabled: Boolean = true,
+    nvidiaApiKey: String = "",
     onDoneToArena: () -> Unit,
     onTrainAgain: () -> Unit,
     onViewLeaderboard: () -> Unit
 ) {
+    var aiVerdict by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(result) {
+        if (aiCoachEnabled) {
+            NvidiaAiCoach.getFormVerdict(
+                exerciseName = result.exerciseType.displayName,
+                reps = result.myReps,
+                durationSeconds = result.durationSeconds,
+                formPct = (result.avgAlignment * 100).toInt(),
+                userApiKey = nvidiaApiKey
+            ).onSuccess { verdict ->
+                aiVerdict = verdict
+            }
+        }
+    }
     val headline = when {
         !result.isOnline -> "SESSION RECORDED"
         result.isDraw -> "GALLERY DRAW"
@@ -188,7 +214,31 @@ fun ResultsScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(28.dp))
+        Spacer(modifier = Modifier.height(16.dp))
+
+        if (!aiVerdict.isNullOrBlank()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(RepDuelsColors.EspressoSurface)
+                    .border(1.dp, RepDuelsColors.Success.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+                    .padding(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("NVIDIA AI COACH", style = MaterialTheme.typography.labelSmall, color = RepDuelsColors.Success)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = aiVerdict.orEmpty(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = RepDuelsColors.Alabaster,
+                    textAlign = TextAlign.Center
+                )
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+        } else {
+            Spacer(modifier = Modifier.height(12.dp))
+        }
 
         Button(
             onClick = onDoneToArena,

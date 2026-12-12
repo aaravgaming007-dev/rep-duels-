@@ -66,6 +66,7 @@ class PoseCameraAnalyzer(
                     framingIssue = "Pose detection unavailable — check lighting",
                     repCount = detector.getRepCount(),
                     pushupType = detector.pushupType,
+                    exerciseType = detector.exerciseType,
                     completedRep = null,
                     poseLocked = false
                 )

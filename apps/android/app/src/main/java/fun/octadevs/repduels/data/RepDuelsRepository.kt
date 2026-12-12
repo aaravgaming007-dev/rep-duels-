@@ -3,6 +3,7 @@ package `fun`.octadevs.repduels.data
 import android.content.Context
 import android.content.SharedPreferences
 import `fun`.octadevs.repduels.cv.CompletedRep
+import `fun`.octadevs.repduels.cv.ExerciseType
 import `fun`.octadevs.repduels.cv.PushUpState
 import `fun`.octadevs.repduels.cv.PushUpType
 import `fun`.octadevs.repduels.cv.Sensitivity
@@ -30,7 +31,10 @@ data class AppSettings(
     val hapticsEnabled: Boolean = true,
     val preferredDurationSeconds: Int = 60,
     val preferredPushUpType: PushUpType = PushUpType.NORMAL,
-    val serverUrl: String = DEFAULT_SERVER_URL
+    val preferredExerciseType: ExerciseType = ExerciseType.NORMAL_PUSHUP,
+    val serverUrl: String = DEFAULT_SERVER_URL,
+    val aiCoachEnabled: Boolean = true,
+    val nvidiaApiKey: String = ""
 ) {
     companion object {
         const val DEFAULT_SERVER_URL = "https://api.repduels.octadevs.fun"
@@ -40,6 +44,7 @@ data class AppSettings(
 data class PracticeSessionLog(
     val id: String = UUID.randomUUID().toString(),
     val pushupType: PushUpType,
+    val exerciseType: ExerciseType = ExerciseType.fromPushUpType(pushupType),
     val reps: Int,
     val durationSeconds: Int,
     val avgAlignment: Float,
@@ -52,7 +57,9 @@ data class PracticeStats(
     val totalSessions: Int = 0,
     val currentStreakDays: Int = 0,
     val bestNormalSet: Int = 0,
-    val bestKneeSet: Int = 0
+    val bestKneeSet: Int = 0,
+    val totalRepsByExercise: Map<ExerciseType, Int> = emptyMap(),
+    val bestSetByExercise: Map<ExerciseType, Int> = emptyMap()
 )
 
 data class AuthUser(
@@ -172,7 +179,10 @@ class RepDuelsRepository(context: Context) {
             .putBoolean(KEY_HAPTICS, updated.hapticsEnabled)
             .putInt(KEY_DURATION, updated.preferredDurationSeconds)
             .putString(KEY_PUSHUP_TYPE, updated.preferredPushUpType.name)
+            .putString(KEY_EXERCISE_TYPE, updated.preferredExerciseType.name)
             .putString(KEY_SERVER_URL, updated.serverUrl.trim().trimEnd('/'))
+            .putBoolean(KEY_AI_COACH, updated.aiCoachEnabled)
+            .putString(KEY_NVIDIA_KEY, updated.nvidiaApiKey.trim())
             .apply()
     }
 
@@ -180,10 +190,12 @@ class RepDuelsRepository(context: Context) {
         pushupType: PushUpType,
         reps: Int,
         durationSeconds: Int,
-        avgAlignment: Float
+        avgAlignment: Float,
+        exerciseType: ExerciseType = ExerciseType.fromPushUpType(pushupType)
     ): PracticeSessionLog {
         val entry = PracticeSessionLog(
             pushupType = pushupType,
+            exerciseType = exerciseType,
             reps = reps,
             durationSeconds = durationSeconds,
             avgAlignment = avgAlignment
@@ -692,14 +704,18 @@ class RepDuelsRepository(context: Context) {
     private fun loadSettings(): AppSettings {
         val sensName = prefs.getString(KEY_SENSITIVITY, Sensitivity.BALANCED.name)
         val typeName = prefs.getString(KEY_PUSHUP_TYPE, PushUpType.NORMAL.name)
+        val exName = prefs.getString(KEY_EXERCISE_TYPE, ExerciseType.NORMAL_PUSHUP.name)
         return AppSettings(
             sensitivity = runCatching { Sensitivity.valueOf(sensName ?: "") }.getOrDefault(Sensitivity.BALANCED),
             soundEnabled = prefs.getBoolean(KEY_SOUND, true),
             hapticsEnabled = prefs.getBoolean(KEY_HAPTICS, true),
             preferredDurationSeconds = prefs.getInt(KEY_DURATION, 60),
             preferredPushUpType = runCatching { PushUpType.valueOf(typeName ?: "") }.getOrDefault(PushUpType.NORMAL),
+            preferredExerciseType = runCatching { ExerciseType.valueOf(exName ?: "") }.getOrDefault(ExerciseType.NORMAL_PUSHUP),
             serverUrl = prefs.getString(KEY_SERVER_URL, AppSettings.DEFAULT_SERVER_URL)
-                ?: AppSettings.DEFAULT_SERVER_URL
+                ?: AppSettings.DEFAULT_SERVER_URL,
+            aiCoachEnabled = prefs.getBoolean(KEY_AI_COACH, true),
+            nvidiaApiKey = prefs.getString(KEY_NVIDIA_KEY, "") ?: ""
         )
     }
 
@@ -712,10 +728,13 @@ class RepDuelsRepository(context: Context) {
                     val o = arr.getJSONObject(i)
                     val type = runCatching { PushUpType.valueOf(o.optString("pushupType")) }
                         .getOrDefault(PushUpType.NORMAL)
+                    val exType = runCatching { ExerciseType.valueOf(o.optString("exerciseType")) }
+                        .getOrDefault(ExerciseType.fromPushUpType(type))
                     add(
                         PracticeSessionLog(
                             id = o.optString("id", UUID.randomUUID().toString()),
                             pushupType = type,
+                            exerciseType = exType,
                             reps = o.optInt("reps", 0),
                             durationSeconds = o.optInt("durationSeconds", 60),
                             avgAlignment = o.optDouble("avgAlignment", 1.0).toFloat(),
@@ -736,6 +755,7 @@ class RepDuelsRepository(context: Context) {
                 JSONObject()
                     .put("id", log.id)
                     .put("pushupType", log.pushupType.name)
+                    .put("exerciseType", log.exerciseType.name)
                     .put("reps", log.reps)
                     .put("durationSeconds", log.durationSeconds)
                     .put("avgAlignment", log.avgAlignment.toDouble())
@@ -746,15 +766,18 @@ class RepDuelsRepository(context: Context) {
     }
 
     private fun computeStats(logs: List<PracticeSessionLog>): PracticeStats {
-        val normal = logs.filter { it.pushupType == PushUpType.NORMAL }
-        val knee = logs.filter { it.pushupType == PushUpType.KNEE }
+        val normal = logs.filter { it.exerciseType == ExerciseType.NORMAL_PUSHUP }
+        val knee = logs.filter { it.exerciseType == ExerciseType.KNEE_PUSHUP }
+        val byEx = logs.groupBy { it.exerciseType }
         return PracticeStats(
             totalNormalReps = normal.sumOf { it.reps },
             totalKneeReps = knee.sumOf { it.reps },
             totalSessions = logs.size,
             currentStreakDays = computeStreakDays(logs),
             bestNormalSet = normal.maxOfOrNull { it.reps } ?: 0,
-            bestKneeSet = knee.maxOfOrNull { it.reps } ?: 0
+            bestKneeSet = knee.maxOfOrNull { it.reps } ?: 0,
+            totalRepsByExercise = byEx.mapValues { (_, list) -> list.sumOf { it.reps } },
+            bestSetByExercise = byEx.mapValues { (_, list) -> list.maxOfOrNull { it.reps } ?: 0 }
         )
     }
 
@@ -805,7 +828,10 @@ class RepDuelsRepository(context: Context) {
         private const val KEY_HAPTICS = "haptics_enabled"
         private const val KEY_DURATION = "preferred_duration"
         private const val KEY_PUSHUP_TYPE = "preferred_pushup_type"
+        private const val KEY_EXERCISE_TYPE = "preferred_exercise_type"
         private const val KEY_SERVER_URL = "server_url"
+        private const val KEY_AI_COACH = "ai_coach_enabled"
+        private const val KEY_NVIDIA_KEY = "nvidia_api_key"
         private const val KEY_AUTH_TOKEN = "auth_token"
         private const val KEY_USER_JSON = "user_json"
         private const val KEY_PRACTICE_LOGS = "practice_logs"

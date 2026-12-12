@@ -16,6 +16,8 @@ android {
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        val nvidiaKey = (System.getenv("NVIDIA_API_KEY") ?: "").replace("\"", "\\\"")
+        buildConfigField("String", "NVIDIA_API_KEY", "\"$nvidiaKey\"")
         vectorDrawables {
             useSupportLibrary = true
         }

@@ -16,6 +16,13 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -59,9 +66,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -70,6 +80,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import `fun`.octadevs.repduels.ai.NvidiaAiCoach
+import `fun`.octadevs.repduels.cv.ExerciseType
 import `fun`.octadevs.repduels.cv.FrameAnalysis
 import `fun`.octadevs.repduels.cv.PoseCameraAnalyzer
 import `fun`.octadevs.repduels.cv.PoseIndices
@@ -89,11 +101,15 @@ import java.util.concurrent.Executors
 fun CameraDuelScreen(
     isOnlineDuel: Boolean,
     initialPushUpType: PushUpType,
+    initialExerciseType: ExerciseType = ExerciseType.fromPushUpType(initialPushUpType),
     durationSeconds: Int,
     settings: AppSettings,
     currentUser: AuthUser?,
     activeMatch: DuelMatchState?,
     onFinishSolo: (PushUpType, Int, Int, Float) -> Unit,
+    onFinishSoloExercise: (ExerciseType, Int, Int, Float) -> Unit = { ex, reps, dur, align ->
+        onFinishSolo(ex.toPushUpType(), reps, dur, align)
+    },
     onOnlineReady: (String, Boolean) -> Unit,
     onOnlineTelemetry: (String, String, Float, Boolean) -> Unit,
     onOnlineSubmitRep: (String, `fun`.octadevs.repduels.cv.CompletedRep) -> Unit,
@@ -124,21 +140,25 @@ fun CameraDuelScreen(
     }
 
     var useFrontCamera by remember { mutableStateOf(true) }
-    var activeType by remember { mutableStateOf(initialPushUpType) }
+    var activeExercise by remember { mutableStateOf(initialExerciseType) }
+    val activeType = activeExercise.toPushUpType()
     var remainingSeconds by remember { mutableIntStateOf(durationSeconds) }
     var elapsedSeconds by remember { mutableIntStateOf(0) }
     var alignmentSum by remember { mutableFloatStateOf(0f) }
     var alignmentSamples by remember { mutableIntStateOf(0) }
     var lastCelebratedRep by remember { mutableIntStateOf(0) }
+    var repPopTrigger by remember { mutableStateOf(false) }
+    var aiCoachTip by remember { mutableStateOf<String?>(null) }
 
     val detector = remember {
         PushUpDetector(
             pushupType = activeType,
-            sensitivity = settings.sensitivity
+            sensitivity = settings.sensitivity,
+            exerciseType = activeExercise
         )
     }
-    LaunchedEffect(activeType, settings.sensitivity) {
-        detector.setPushUpType(activeType)
+    LaunchedEffect(activeExercise, settings.sensitivity) {
+        detector.setExerciseType(activeExercise)
         detector.setSensitivity(settings.sensitivity)
     }
 
@@ -184,6 +204,7 @@ fun CameraDuelScreen(
         val completed = current.completedRep
         if (completed != null && completed.repNumber > lastCelebratedRep) {
             lastCelebratedRep = completed.repNumber
+            repPopTrigger = true
             if (settings.soundEnabled) {
                 runCatching { toneGenerator?.startTone(ToneGenerator.TONE_PROP_ACK, 120) }
             }
@@ -197,6 +218,25 @@ fun CameraDuelScreen(
             if (isOnlineDuel && activeMatch != null) {
                 onOnlineSubmitRep(activeMatch.matchId, completed)
             }
+            if (settings.aiCoachEnabled && completed.repNumber % 5 == 0) {
+                val formPct = (current.alignmentScore * 100).toInt()
+                NvidiaAiCoach.getLiveCalibrationTip(
+                    exerciseName = activeExercise.displayName,
+                    reps = completed.repNumber,
+                    currentAngle = current.elbowAngle,
+                    formPct = formPct,
+                    userApiKey = settings.nvidiaApiKey
+                ).onSuccess { tip ->
+                    aiCoachTip = tip
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(repPopTrigger) {
+        if (repPopTrigger) {
+            delay(180L)
+            repPopTrigger = false
         }
     }
 
@@ -209,7 +249,7 @@ fun CameraDuelScreen(
                 elapsedSeconds++
             }
             val avgAlign = if (alignmentSamples > 0) alignmentSum / alignmentSamples else 0.85f
-            onFinishSolo(activeType, detector.getRepCount(), elapsedSeconds.coerceAtLeast(1), avgAlign)
+            onFinishSoloExercise(activeExercise, detector.getRepCount(), elapsedSeconds.coerceAtLeast(1), avgAlign)
         }
     }
 
@@ -380,7 +420,7 @@ fun CameraDuelScreen(
                 )
 
                 GalleryBadge(
-                    text = activeType.name,
+                    text = activeExercise.shortName,
                     accentColor = if (activeType == PushUpType.NORMAL) RepDuelsColors.PrimaryVermilion else RepDuelsColors.Ochre
                 )
 
@@ -418,22 +458,64 @@ fun CameraDuelScreen(
             }
         }
 
-        // Large Center Rep Counter + Live Elbow Angle & Form Feedback
+        // Large Center Rep Counter + Animated Progress Ring + Live Form Feedback
+        val repScale by animateFloatAsState(
+            targetValue = if (repPopTrigger) 1.24f else 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            ),
+            label = "rep_pop_scale"
+        )
+        val depthProgress by animateFloatAsState(
+            targetValue = ((170f - elbowAngle.toFloat()) / 80f).coerceIn(0.05f, 1f),
+            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+            label = "depth_arc"
+        )
+
         Column(
             modifier = Modifier
                 .align(Alignment.Center)
                 .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(
-                text = "$repCount",
-                style = MaterialTheme.typography.displayLarge.copy(
-                    fontSize = 86.sp,
-                    lineHeight = 88.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = RepDuelsColors.Alabaster.copy(alpha = 0.92f)
-            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(172.dp)
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val strokeW = 6.dp.toPx()
+                    drawArc(
+                        color = RepDuelsColors.EspressoBorder.copy(alpha = 0.6f),
+                        startAngle = 0f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        style = Stroke(width = strokeW, cap = StrokeCap.Round),
+                        topLeft = Offset(strokeW, strokeW),
+                        size = Size(size.width - strokeW * 2, size.height - strokeW * 2)
+                    )
+                    drawArc(
+                        color = if (repPopTrigger) RepDuelsColors.Success else RepDuelsColors.PrimaryVermilion,
+                        startAngle = -90f,
+                        sweepAngle = depthProgress * 360f,
+                        useCenter = false,
+                        style = Stroke(width = strokeW, cap = StrokeCap.Round),
+                        topLeft = Offset(strokeW, strokeW),
+                        size = Size(size.width - strokeW * 2, size.height - strokeW * 2)
+                    )
+                }
+                Text(
+                    text = "$repCount",
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontSize = 78.sp,
+                        lineHeight = 80.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = RepDuelsColors.Alabaster.copy(alpha = 0.95f),
+                    modifier = Modifier.scale(repScale)
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
             Box(
                 modifier = Modifier
                     .clip(PillShape)
@@ -442,10 +524,32 @@ fun CameraDuelScreen(
                     .padding(horizontal = 14.dp, vertical = 6.dp)
             ) {
                 Text(
-                    text = "ELBOW ${elbowAngle}°  ·  FORM ${alignmentPct}%",
+                    text = "${activeExercise.shortName} · ${elbowAngle}° · FORM ${alignmentPct}%",
                     style = MaterialTheme.typography.labelSmall,
                     color = RepDuelsColors.Ochre
                 )
+            }
+
+            AnimatedVisibility(
+                visible = !aiCoachTip.isNullOrBlank(),
+                enter = fadeIn() + slideInVertically { it / 2 },
+                exit = fadeOut()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 10.dp)
+                        .clip(PillShape)
+                        .background(RepDuelsColors.EspressoSurface.copy(alpha = 0.92f))
+                        .border(1.dp, RepDuelsColors.Success, PillShape)
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "AI COACH: ${aiCoachTip.orEmpty()}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = RepDuelsColors.Alabaster,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
 
             if (!framingIssue.isNullOrBlank()) {
@@ -494,13 +598,16 @@ fun CameraDuelScreen(
             if (!isOnlineDuel) {
                 OutlinedButton(
                     onClick = {
-                        activeType = if (activeType == PushUpType.NORMAL) PushUpType.KNEE else PushUpType.NORMAL
+                        val all = ExerciseType.entries
+                        val nextIdx = (all.indexOf(activeExercise) + 1) % all.size
+                        activeExercise = all[nextIdx]
+                        detector.reset()
                     },
                     shape = PillShape,
                     modifier = Modifier.height(50.dp)
                 ) {
                     Text(
-                        text = if (activeType == PushUpType.NORMAL) "NORMAL" else "KNEE",
+                        text = activeExercise.shortName,
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
@@ -508,8 +615,8 @@ fun CameraDuelScreen(
                 Button(
                     onClick = {
                         val avgAlign = if (alignmentSamples > 0) alignmentSum / alignmentSamples else 0.85f
-                        onFinishSolo(
-                            activeType,
+                        onFinishSoloExercise(
+                            activeExercise,
                             detector.getRepCount(),
                             elapsedSeconds.coerceAtLeast(1),
                             avgAlign

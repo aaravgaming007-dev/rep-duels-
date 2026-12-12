@@ -170,4 +170,57 @@ class PushUpDetectorTest {
         assertEquals(null, completed)
         assertEquals(0, detector.getRepCount())
     }
+
+    @Test
+    fun `squats count 5 out of 5 reps`() {
+        val detector = PushUpDetector(exerciseType = ExerciseType.SQUATS, sensitivity = Sensitivity.BALANCED)
+        var now = 1_000L
+        val angles = listOf(165f, 150f, 130f, 105f, 95f, 95f, 120f, 138f, 155f, 165f)
+        for (i in 1..5) {
+            for (ang in angles) {
+                val rad = ((ang - 90f) * PI / 180.0)
+                val hip = PoseLandmarkPoint(0.50f, 0.40f, 0f, 0.95f)
+                val knee = PoseLandmarkPoint(0.50f, 0.60f, 0f, 0.95f)
+                val ankle = PoseLandmarkPoint(
+                    x = (knee.x + 0.20 * cos(rad)).toFloat(),
+                    y = (knee.y + 0.20 * sin(rad)).toFloat(),
+                    z = 0f,
+                    visibility = 0.95f
+                )
+                val map = mapOf(
+                    PoseIndices.LEFT_HIP to hip,
+                    PoseIndices.LEFT_KNEE to knee,
+                    PoseIndices.LEFT_ANKLE to ankle
+                )
+                detector.processLandmarkMap(map, now)
+                now += 80L
+            }
+            now += 250L
+        }
+        assertEquals(5, detector.getRepCount())
+    }
+
+    @Test
+    fun `jumping jacks count 5 out of 5 reps`() {
+        val detector = PushUpDetector(exerciseType = ExerciseType.JUMPING_JACKS, sensitivity = Sensitivity.BALANCED)
+        var now = 1_000L
+        val wristYs = listOf(0.58f, 0.48f, 0.35f, 0.22f, 0.20f, 0.35f, 0.50f, 0.60f)
+        for (i in 1..5) {
+            for (wy in wristYs) {
+                val spread = if (wy < 0.35f) 0.32f else 0.10f
+                val map = mapOf(
+                    PoseIndices.LEFT_SHOULDER to PoseLandmarkPoint(0.42f, 0.40f, 0f, 0.95f),
+                    PoseIndices.RIGHT_SHOULDER to PoseLandmarkPoint(0.58f, 0.40f, 0f, 0.95f),
+                    PoseIndices.LEFT_WRIST to PoseLandmarkPoint(0.35f, wy, 0f, 0.95f),
+                    PoseIndices.RIGHT_WRIST to PoseLandmarkPoint(0.65f, wy, 0f, 0.95f),
+                    PoseIndices.LEFT_ANKLE to PoseLandmarkPoint(0.50f - spread / 2f, 0.85f, 0f, 0.95f),
+                    PoseIndices.RIGHT_ANKLE to PoseLandmarkPoint(0.50f + spread / 2f, 0.85f, 0f, 0.95f)
+                )
+                detector.processLandmarkMap(map, now)
+                now += 70L
+            }
+            now += 220L
+        }
+        assertEquals(5, detector.getRepCount())
+    }
 }

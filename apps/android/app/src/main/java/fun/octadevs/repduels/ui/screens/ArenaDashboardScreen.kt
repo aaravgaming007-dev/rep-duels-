@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import `fun`.octadevs.repduels.R
+import `fun`.octadevs.repduels.cv.ExerciseType
 import `fun`.octadevs.repduels.cv.PushUpType
 import `fun`.octadevs.repduels.data.AuthUser
 import `fun`.octadevs.repduels.data.DuelConnectionState
@@ -81,6 +82,8 @@ fun ArenaDashboardScreen(
     onToggleMode: (Boolean) -> Unit,
     selectedPushUpType: PushUpType,
     onSelectPushUpType: (PushUpType) -> Unit,
+    selectedExerciseType: ExerciseType = ExerciseType.fromPushUpType(selectedPushUpType),
+    onSelectExerciseType: (ExerciseType) -> Unit = { onSelectPushUpType(it.toPushUpType()) },
     selectedDurationSeconds: Int,
     onSelectDuration: (Int) -> Unit,
     practiceStats: PracticeStats,
@@ -90,6 +93,9 @@ fun ArenaDashboardScreen(
     duelConnectionState: DuelConnectionState,
     duelError: String?,
     onStartPractice: (PushUpType, Int) -> Unit,
+    onStartExercisePractice: (ExerciseType, Int) -> Unit = { ex, dur ->
+        onStartPractice(ex.toPushUpType(), dur)
+    },
     onStartOnlineQueue: (Int) -> Unit,
     onCancelOnlineQueue: () -> Unit,
     onOpenAuth: () -> Unit,
@@ -276,51 +282,44 @@ fun ArenaDashboardScreen(
         // Separate, Prominent Format Section Header
         item {
             Text(
-                text = "CHOOSE PUSH-UP FORMAT",
+                text = "CHOOSE EXERCISE FORMAT",
                 style = MaterialTheme.typography.labelSmall,
                 color = RepDuelsColors.AlabasterMuted
             )
         }
 
-        // Card 1: Normal Push-Ups
-        item {
-            FormatSectionCard(
-                title = "Normal Push-Ups",
-                badge = "STANDARD PLANK",
-                description = "Full-body plank calibration tracking shoulder, elbow, hip & ankle alignment. Counts in global 1v1 duels.",
-                totalReps = practiceStats.totalNormalReps,
-                bestSet = practiceStats.bestNormalSet,
-                isSelected = selectedPushUpType == PushUpType.NORMAL,
-                accentColor = RepDuelsColors.PrimaryVermilion,
-                icon = Icons.Outlined.FitnessCenter,
-                ctaLabel = if (isOnlineMode) "SELECT NORMAL" else "START NORMAL (${selectedDurationSeconds / 60}M)",
-                onSelect = { onSelectPushUpType(PushUpType.NORMAL) },
-                onAction = {
-                    onSelectPushUpType(PushUpType.NORMAL)
-                    if (!isOnlineMode) {
-                        onStartPractice(PushUpType.NORMAL, selectedDurationSeconds)
-                    }
-                }
-            )
-        }
+        // Dedicated Cards for Normal Push-Ups, Knee Push-Ups, Squats, Lunges, Jumping Jacks & High Knees
+        items(ExerciseType.entries) { ex ->
+            val isPushup = ex == ExerciseType.NORMAL_PUSHUP || ex == ExerciseType.KNEE_PUSHUP
+            val totalReps = practiceStats.totalRepsByExercise[ex] ?: 0
+            val bestSet = practiceStats.bestSetByExercise[ex] ?: 0
+            val accent = when (ex) {
+                ExerciseType.NORMAL_PUSHUP -> RepDuelsColors.PrimaryVermilion
+                ExerciseType.KNEE_PUSHUP -> RepDuelsColors.Ochre
+                ExerciseType.SQUATS, ExerciseType.LUNGES -> RepDuelsColors.Success
+                else -> RepDuelsColors.PrimaryVermilion
+            }
+            val exIcon = when (ex) {
+                ExerciseType.NORMAL_PUSHUP -> Icons.Outlined.FitnessCenter
+                ExerciseType.KNEE_PUSHUP -> Icons.Outlined.SportsMartialArts
+                else -> Icons.Outlined.Bolt
+            }
 
-        // Card 2: Knee Push-Ups
-        item {
             FormatSectionCard(
-                title = "Knee Push-Ups",
-                badge = "MODIFIED FORM",
-                description = "Dedicated knee-pivot calibration tracking shoulder, elbow, hip & knee alignment with smooth depth detection.",
-                totalReps = practiceStats.totalKneeReps,
-                bestSet = practiceStats.bestKneeSet,
-                isSelected = selectedPushUpType == PushUpType.KNEE,
-                accentColor = RepDuelsColors.Ochre,
-                icon = Icons.Outlined.SportsMartialArts,
-                ctaLabel = if (isOnlineMode) "SELECT KNEE" else "START KNEE (${selectedDurationSeconds / 60}M)",
-                onSelect = { onSelectPushUpType(PushUpType.KNEE) },
+                title = ex.displayName,
+                badge = ex.category,
+                description = ex.subtitle,
+                totalReps = totalReps,
+                bestSet = bestSet,
+                isSelected = selectedExerciseType == ex,
+                accentColor = accent,
+                icon = exIcon,
+                ctaLabel = if (isOnlineMode && isPushup) "SELECT ${ex.shortName}" else "START ${ex.shortName} (${selectedDurationSeconds / 60}M)",
+                onSelect = { onSelectExerciseType(ex) },
                 onAction = {
-                    onSelectPushUpType(PushUpType.KNEE)
-                    if (!isOnlineMode) {
-                        onStartPractice(PushUpType.KNEE, selectedDurationSeconds)
+                    onSelectExerciseType(ex)
+                    if (!isOnlineMode || !isPushup) {
+                        onStartExercisePractice(ex, selectedDurationSeconds)
                     }
                 }
             )
@@ -727,7 +726,7 @@ private fun PracticeHistoryRow(log: PracticeSessionLog) {
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 GalleryBadge(
-                    text = if (isNormal) "NORMAL" else "KNEE",
+                    text = log.exerciseType.shortName,
                     accentColor = if (isNormal) RepDuelsColors.PrimaryVermilion else RepDuelsColors.Ochre
                 )
                 Spacer(modifier = Modifier.width(10.dp))

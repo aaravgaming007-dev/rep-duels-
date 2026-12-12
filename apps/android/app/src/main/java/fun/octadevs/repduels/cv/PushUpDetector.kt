@@ -13,6 +13,62 @@ enum class PushUpType {
     KNEE
 }
 
+enum class ExerciseType(
+    val displayName: String,
+    val shortName: String,
+    val subtitle: String,
+    val category: String
+) {
+    NORMAL_PUSHUP(
+        displayName = "Normal Push-Ups",
+        shortName = "NORMAL",
+        subtitle = "Full plank · Chest, Triceps & Core",
+        category = "UPPER BODY"
+    ),
+    KNEE_PUSHUP(
+        displayName = "Knee Push-Ups",
+        shortName = "KNEE",
+        subtitle = "Modified form · Controlled depth",
+        category = "UPPER BODY"
+    ),
+    SQUATS(
+        displayName = "Air Squats",
+        shortName = "SQUATS",
+        subtitle = "Knee & hip flexion · Quads & Glutes",
+        category = "LOWER BODY"
+    ),
+    LUNGES(
+        displayName = "Alternating Lunges",
+        shortName = "LUNGES",
+        subtitle = "Single-leg drive · Balance & Power",
+        category = "LOWER BODY"
+    ),
+    JUMPING_JACKS(
+        displayName = "Jumping Jacks",
+        shortName = "JACKS",
+        subtitle = "Full-body cardio · Arm & foot sync",
+        category = "CARDIO"
+    ),
+    HIGH_KNEES(
+        displayName = "High Knees",
+        shortName = "HI-KNEES",
+        subtitle = "Explosive sprint · Hip flexor & Core",
+        category = "CARDIO"
+    );
+
+    fun toPushUpType(): PushUpType = when (this) {
+        KNEE_PUSHUP -> PushUpType.KNEE
+        else -> PushUpType.NORMAL
+    }
+
+    companion object {
+        fun fromPushUpType(type: PushUpType): ExerciseType = when (type) {
+            PushUpType.NORMAL -> NORMAL_PUSHUP
+            PushUpType.KNEE -> KNEE_PUSHUP
+        }
+    }
+}
+
 enum class Sensitivity {
     STRICT,
     BALANCED,
@@ -42,10 +98,6 @@ object PoseIndices {
     const val RIGHT_ANKLE = 28
 }
 
-/**
- * Normalized [0..1] pose landmark point, compatible with ML Kit PoseLandmark
- * and pure-JVM unit tests.
- */
 data class PoseLandmarkPoint(
     val x: Float,
     val y: Float,
@@ -73,6 +125,7 @@ data class FrameAnalysis(
     val framingIssue: String?,
     val repCount: Int,
     val pushupType: PushUpType,
+    val exerciseType: ExerciseType = ExerciseType.NORMAL_PUSHUP,
     val completedRep: CompletedRep?,
     val poseLocked: Boolean = framingValid,
     val landmarks: Map<Int, PoseLandmarkPoint> = emptyMap()
@@ -90,9 +143,13 @@ private data class SensitivityThresholds(
 
 class PushUpDetector(
     pushupType: PushUpType = PushUpType.NORMAL,
-    sensitivity: Sensitivity = Sensitivity.BALANCED
+    sensitivity: Sensitivity = Sensitivity.BALANCED,
+    exerciseType: ExerciseType = ExerciseType.fromPushUpType(pushupType)
 ) {
     var pushupType: PushUpType = pushupType
+        private set
+
+    var exerciseType: ExerciseType = exerciseType
         private set
 
     var sensitivity: Sensitivity = sensitivity
@@ -103,14 +160,20 @@ class PushUpDetector(
     private var repCount: Int = 0
     private var lastRepTimestamp: Long = 0L
     private var repStartTimestamp: Long = 0L
-    private var minElbowAngleInRep: Float = 180f
-    private var maxElbowAngleInRep: Float = 0f
+    private var minAngleInRep: Float = 180f
+    private var maxAngleInRep: Float = 0f
     private val alignmentSamples = mutableListOf<Float>()
     private val visibilitySamples = mutableListOf<Float>()
     private val stateSequence = mutableListOf(PushUpState.UP_POSITION)
 
     fun setPushUpType(type: PushUpType) {
         this.pushupType = type
+        this.exerciseType = ExerciseType.fromPushUpType(type)
+    }
+
+    fun setExerciseType(type: ExerciseType) {
+        this.exerciseType = type
+        this.pushupType = type.toPushUpType()
     }
 
     fun setSensitivity(sensitivity: Sensitivity) {
@@ -127,42 +190,49 @@ class PushUpDetector(
         repCount = 0
         lastRepTimestamp = 0L
         repStartTimestamp = 0L
-        minElbowAngleInRep = 180f
-        maxElbowAngleInRep = 0f
+        minAngleInRep = 180f
+        maxAngleInRep = 0f
         alignmentSamples.clear()
         visibilitySamples.clear()
         stateSequence.clear()
         stateSequence.add(PushUpState.UP_POSITION)
     }
 
-    private fun thresholds(): SensitivityThresholds = when (sensitivity) {
-        Sensitivity.STRICT -> SensitivityThresholds(
-            alpha = 0.50f,
-            topAngle = 150f,
-            descendingAngle = 138f,
-            bottomAngle = 98f,
-            ascendingAngle = 114f,
-            minRom = 44f,
-            minRepIntervalMs = 340L
-        )
-        Sensitivity.BALANCED -> SensitivityThresholds(
-            alpha = 0.55f,
-            topAngle = 144f,
-            descendingAngle = 134f,
-            bottomAngle = 112f,
-            ascendingAngle = 122f,
-            minRom = 32f,
-            minRepIntervalMs = 260L
-        )
-        Sensitivity.RELAXED -> SensitivityThresholds(
-            alpha = 0.60f,
-            topAngle = 138f,
-            descendingAngle = 130f,
-            bottomAngle = 122f,
-            ascendingAngle = 126f,
-            minRom = 24f,
-            minRepIntervalMs = 220L
-        )
+    private fun thresholds(): SensitivityThresholds {
+        val base = when (sensitivity) {
+            Sensitivity.STRICT -> SensitivityThresholds(
+                alpha = 0.50f,
+                topAngle = 150f,
+                descendingAngle = 138f,
+                bottomAngle = 98f,
+                ascendingAngle = 114f,
+                minRom = 44f,
+                minRepIntervalMs = 340L
+            )
+            Sensitivity.BALANCED -> SensitivityThresholds(
+                alpha = 0.55f,
+                topAngle = 144f,
+                descendingAngle = 134f,
+                bottomAngle = 112f,
+                ascendingAngle = 122f,
+                minRom = 32f,
+                minRepIntervalMs = 260L
+            )
+            Sensitivity.RELAXED -> SensitivityThresholds(
+                alpha = 0.60f,
+                topAngle = 138f,
+                descendingAngle = 130f,
+                bottomAngle = 122f,
+                ascendingAngle = 126f,
+                minRom = 24f,
+                minRepIntervalMs = 220L
+            )
+        }
+        return when (exerciseType) {
+            ExerciseType.JUMPING_JACKS, ExerciseType.HIGH_KNEES ->
+                base.copy(alpha = 0.65f, minRepIntervalMs = 180L, minRom = 28f)
+            else -> base
+        }
     }
 
     fun processLandmarks(
@@ -179,6 +249,7 @@ class PushUpDetector(
                 framingIssue = "No full body detected in frame",
                 repCount = repCount,
                 pushupType = pushupType,
+                exerciseType = exerciseType,
                 completedRep = null,
                 poseLocked = false
             )
@@ -192,7 +263,25 @@ class PushUpDetector(
         landmarks: Map<Int, PoseLandmarkPoint>,
         nowMs: Long = System.currentTimeMillis()
     ): FrameAnalysis {
-        val useKnee = pushupType == PushUpType.KNEE
+        return when (exerciseType) {
+            ExerciseType.NORMAL_PUSHUP, ExerciseType.KNEE_PUSHUP ->
+                processPushUp(landmarks, nowMs)
+            ExerciseType.SQUATS ->
+                processSquatOrLunge(landmarks, nowMs, isLunge = false)
+            ExerciseType.LUNGES ->
+                processSquatOrLunge(landmarks, nowMs, isLunge = true)
+            ExerciseType.JUMPING_JACKS ->
+                processJumpingJacks(landmarks, nowMs)
+            ExerciseType.HIGH_KNEES ->
+                processHighKnees(landmarks, nowMs)
+        }
+    }
+
+    private fun processPushUp(
+        landmarks: Map<Int, PoseLandmarkPoint>,
+        nowMs: Long
+    ): FrameAnalysis {
+        val useKnee = exerciseType == ExerciseType.KNEE_PUSHUP
 
         val leftShoulder = landmarks[PoseIndices.LEFT_SHOULDER]
         val leftElbow = landmarks[PoseIndices.LEFT_ELBOW]
@@ -206,8 +295,8 @@ class PushUpDetector(
         val rightHip = landmarks[PoseIndices.RIGHT_HIP]
         val rightLower = landmarks[if (useKnee) PoseIndices.RIGHT_KNEE else PoseIndices.RIGHT_ANKLE]
 
-        val leftUpperVis = upperVisibility(leftShoulder, leftElbow, leftWrist)
-        val rightUpperVis = upperVisibility(rightShoulder, rightElbow, rightWrist)
+        val leftUpperVis = avgVisibility(leftShoulder, leftElbow, leftWrist)
+        val rightUpperVis = avgVisibility(rightShoulder, rightElbow, rightWrist)
 
         val useLeft = leftUpperVis >= rightUpperVis
         val shoulder = if (useLeft) leftShoulder else rightShoulder
@@ -218,51 +307,28 @@ class PushUpDetector(
         val upperConfidence = max(leftUpperVis, rightUpperVis)
 
         if (shoulder == null || elbow == null || wrist == null || upperConfidence < 0.30f) {
-            return FrameAnalysis(
-                state = state,
-                elbowAngle = smoothedAngle.roundToInt(),
-                alignmentScore = 0f,
-                confidence = round2(upperConfidence),
-                framingValid = false,
-                framingIssue = "Position shoulders, elbows & wrists inside the camera frame",
-                repCount = repCount,
-                pushupType = pushupType,
-                completedRep = null,
-                poseLocked = false,
-                landmarks = landmarks
-            )
+            return unframedResult(upperConfidence, "Position shoulders, elbows & wrists inside frame", landmarks)
         }
 
-        val cfg = thresholds()
         val rawAngle = calculateAngle(shoulder, elbow, wrist)
-        smoothedAngle = cfg.alpha * rawAngle + (1f - cfg.alpha) * smoothedAngle
-        val angle = smoothedAngle
-
-        // Soft form & lower-body check: NEVER block rep counting if knees/ankles are slightly clipped.
         val lowerBodyVisible = hip != null && lower != null &&
             hip.visibility >= 0.30f && lower.visibility >= 0.30f &&
             inFrame(hip) && inFrame(lower)
 
         val alignmentScore: Float
         var softHint: String? = null
-
         if (lowerBodyVisible && hip != null && lower != null) {
             alignmentScore = calculateAlignmentScore(shoulder, hip, lower)
             if (alignmentScore < 0.50f) {
                 softHint = if (useKnee) {
                     "Keep torso straight from shoulders to knees"
                 } else {
-                    "Maintain straight plank alignment (avoid hip sag)"
+                    "Maintain straight plank alignment"
                 }
             }
         } else {
-            // Neutral soft score when lower body is partially clipped
             alignmentScore = 0.78f
-            softHint = if (useKnee) {
-                "Knees partially clipped — tracking upper body"
-            } else {
-                "Ankles partially clipped — tracking upper body"
-            }
+            softHint = if (useKnee) "Tracking upper body (knees clipped)" else "Tracking upper body (ankles clipped)"
         }
 
         val overallConfidence = if (lowerBodyVisible && hip != null && lower != null) {
@@ -270,6 +336,120 @@ class PushUpDetector(
         } else {
             upperConfidence
         }
+
+        return advanceStateMachine(rawAngle, alignmentScore, overallConfidence, softHint, landmarks, nowMs)
+    }
+
+    private fun processSquatOrLunge(
+        landmarks: Map<Int, PoseLandmarkPoint>,
+        nowMs: Long,
+        isLunge: Boolean
+    ): FrameAnalysis {
+        val lHip = landmarks[PoseIndices.LEFT_HIP]
+        val lKnee = landmarks[PoseIndices.LEFT_KNEE]
+        val lAnkle = landmarks[PoseIndices.LEFT_ANKLE]
+
+        val rHip = landmarks[PoseIndices.RIGHT_HIP]
+        val rKnee = landmarks[PoseIndices.RIGHT_KNEE]
+        val rAnkle = landmarks[PoseIndices.RIGHT_ANKLE]
+
+        val lVis = avgVisibility(lHip, lKnee, lAnkle)
+        val rVis = avgVisibility(rHip, rKnee, rAnkle)
+        val conf = max(lVis, rVis)
+
+        if (conf < 0.30f) {
+            return unframedResult(conf, "Step back so hips, knees & ankles are visible", landmarks)
+        }
+
+        val lAngle = if (lHip != null && lKnee != null && lAnkle != null && lVis >= 0.30f) {
+            calculateAngle(lHip, lKnee, lAnkle)
+        } else 180f
+
+        val rAngle = if (rHip != null && rKnee != null && rAnkle != null && rVis >= 0.30f) {
+            calculateAngle(rHip, rKnee, rAnkle)
+        } else 180f
+
+        val rawAngle = if (isLunge) {
+            min(lAngle, rAngle)
+        } else {
+            if (lVis >= rVis) lAngle else rAngle
+        }
+
+        val alignment = 0.90f
+        val hint = if (rawAngle > 125f && state == PushUpState.DESCENDING) {
+            if (isLunge) "Drop back knee lower for full lunge" else "Sit hips deeper below parallel"
+        } else null
+
+        return advanceStateMachine(rawAngle, alignment, conf, hint, landmarks, nowMs)
+    }
+
+    private fun processJumpingJacks(
+        landmarks: Map<Int, PoseLandmarkPoint>,
+        nowMs: Long
+    ): FrameAnalysis {
+        val lShoulder = landmarks[PoseIndices.LEFT_SHOULDER]
+        val rShoulder = landmarks[PoseIndices.RIGHT_SHOULDER]
+        val lWrist = landmarks[PoseIndices.LEFT_WRIST]
+        val rWrist = landmarks[PoseIndices.RIGHT_WRIST]
+        val lAnkle = landmarks[PoseIndices.LEFT_ANKLE]
+        val rAnkle = landmarks[PoseIndices.RIGHT_ANKLE]
+
+        val upperConf = max(avgVisibility(lShoulder, lWrist, rShoulder), avgVisibility(rShoulder, rWrist, lShoulder))
+        if (lShoulder == null || rShoulder == null || lWrist == null || rWrist == null || upperConf < 0.30f) {
+            return unframedResult(upperConf, "Step back so full arms & shoulders are visible", landmarks)
+        }
+
+        // Arm raise metric: positive when wrists are above shoulders
+        val avgShoulderY = (lShoulder.y + rShoulder.y) / 2f
+        val avgWristY = (lWrist.y + rWrist.y) / 2f
+        val armElevation = avgShoulderY - avgWristY // ~ -0.25 at sides, +0.20 overhead
+
+        val legSpread = if (lAnkle != null && rAnkle != null) abs(lAnkle.x - rAnkle.x) else 0.15f
+        // Map openness to [75..170] so unified state machine works seamlessly
+        val openness = ((armElevation + 0.15f) / 0.35f).coerceIn(0f, 1f)
+        val spreadBoost = if (legSpread > 0.24f) 0.15f else 0f
+        val combinedOpen = (openness + spreadBoost).coerceIn(0f, 1f)
+        val pseudoAngle = 170f - combinedOpen * 95f
+
+        return advanceStateMachine(pseudoAngle, 0.92f, upperConf, null, landmarks, nowMs)
+    }
+
+    private fun processHighKnees(
+        landmarks: Map<Int, PoseLandmarkPoint>,
+        nowMs: Long
+    ): FrameAnalysis {
+        val lHip = landmarks[PoseIndices.LEFT_HIP]
+        val rHip = landmarks[PoseIndices.RIGHT_HIP]
+        val lKnee = landmarks[PoseIndices.LEFT_KNEE]
+        val rKnee = landmarks[PoseIndices.RIGHT_KNEE]
+
+        val conf = max(avgVisibility(lHip, lKnee, lHip), avgVisibility(rHip, rKnee, rHip))
+        if (lHip == null || rHip == null || lKnee == null || rKnee == null || conf < 0.30f) {
+            return unframedResult(conf, "Step back so hips & knees are visible", landmarks)
+        }
+
+        // Smaller Y means higher on screen. When knee rises toward hip, (hip.y - knee.y) increases.
+        val leftLift = lHip.y - lKnee.y
+        val rightLift = rHip.y - rKnee.y
+        val maxLift = max(leftLift, rightLift) // ~ -0.22 standing, ~ 0.0 to +0.10 knee up
+
+        val liftNorm = ((maxLift + 0.18f) / 0.22f).coerceIn(0f, 1f)
+        val pseudoAngle = 170f - liftNorm * 90f
+
+        return advanceStateMachine(pseudoAngle, 0.90f, conf, null, landmarks, nowMs)
+    }
+
+    private fun advanceStateMachine(
+        rawAngle: Float,
+        alignmentScore: Float,
+        overallConfidence: Float,
+        softHint: String?,
+        landmarks: Map<Int, PoseLandmarkPoint>,
+        nowMs: Long
+    ): FrameAnalysis {
+        val cfg = thresholds()
+        smoothedAngle = cfg.alpha * rawAngle + (1f - cfg.alpha) * smoothedAngle
+        val angle = smoothedAngle
 
         if (state == PushUpState.REP_COMPLETED) {
             state = PushUpState.UP_POSITION
@@ -281,12 +461,12 @@ class PushUpDetector(
 
         when (state) {
             PushUpState.UP_POSITION -> {
-                maxElbowAngleInRep = max(maxElbowAngleInRep, angle)
+                maxAngleInRep = max(maxAngleInRep, angle)
                 if (angle <= cfg.descendingAngle) {
                     state = PushUpState.DESCENDING
                     repStartTimestamp = nowMs
-                    minElbowAngleInRep = angle
-                    maxElbowAngleInRep = max(maxElbowAngleInRep, cfg.topAngle)
+                    minAngleInRep = angle
+                    maxAngleInRep = max(maxAngleInRep, cfg.topAngle)
                     alignmentSamples.clear()
                     alignmentSamples.add(alignmentScore)
                     visibilitySamples.clear()
@@ -296,7 +476,7 @@ class PushUpDetector(
             }
 
             PushUpState.DESCENDING -> {
-                minElbowAngleInRep = min(minElbowAngleInRep, angle)
+                minAngleInRep = min(minAngleInRep, angle)
                 alignmentSamples.add(alignmentScore)
                 visibilitySamples.add(overallConfidence)
 
@@ -311,7 +491,7 @@ class PushUpDetector(
             }
 
             PushUpState.BOTTOM_POSITION -> {
-                minElbowAngleInRep = min(minElbowAngleInRep, angle)
+                minAngleInRep = min(minAngleInRep, angle)
                 alignmentSamples.add(alignmentScore)
                 visibilitySamples.add(overallConfidence)
 
@@ -322,14 +502,14 @@ class PushUpDetector(
             }
 
             PushUpState.ASCENDING -> {
-                maxElbowAngleInRep = max(maxElbowAngleInRep, angle)
+                maxAngleInRep = max(maxAngleInRep, angle)
                 alignmentSamples.add(alignmentScore)
                 visibilitySamples.add(overallConfidence)
 
                 if (angle >= cfg.topAngle) {
                     val sinceLast = if (lastRepTimestamp == 0L) Long.MAX_VALUE else (nowMs - lastRepTimestamp)
-                    val durationMs = max(260L, nowMs - repStartTimestamp)
-                    val rom = maxElbowAngleInRep - minElbowAngleInRep
+                    val durationMs = max(180L, nowMs - repStartTimestamp)
+                    val rom = maxAngleInRep - minAngleInRep
 
                     if (sinceLast >= cfg.minRepIntervalMs && rom >= cfg.minRom) {
                         state = PushUpState.REP_COMPLETED
@@ -344,8 +524,8 @@ class PushUpDetector(
                             repNumber = repCount,
                             timestampMs = nowMs,
                             durationMs = durationMs,
-                            minElbowAngle = minElbowAngleInRep.roundToInt(),
-                            maxElbowAngle = maxElbowAngleInRep.roundToInt(),
+                            minElbowAngle = minAngleInRep.roundToInt(),
+                            maxElbowAngle = maxAngleInRep.roundToInt(),
                             avgVisibility = round2(avgVis),
                             alignmentScore = round2(avgAlign),
                             stateSequence = stateSequence.toList()
@@ -370,11 +550,31 @@ class PushUpDetector(
             framingIssue = softHint,
             repCount = repCount,
             pushupType = pushupType,
+            exerciseType = exerciseType,
             completedRep = completedRep,
             poseLocked = true,
             landmarks = landmarks
         )
     }
+
+    private fun unframedResult(
+        confidence: Float,
+        issue: String,
+        landmarks: Map<Int, PoseLandmarkPoint>
+    ): FrameAnalysis = FrameAnalysis(
+        state = state,
+        elbowAngle = smoothedAngle.roundToInt(),
+        alignmentScore = 0f,
+        confidence = round2(confidence),
+        framingValid = false,
+        framingIssue = issue,
+        repCount = repCount,
+        pushupType = pushupType,
+        exerciseType = exerciseType,
+        completedRep = null,
+        poseLocked = false,
+        landmarks = landmarks
+    )
 
     private fun buildLandmarkMap(landmarks: List<PoseLandmarkPoint>): Map<Int, PoseLandmarkPoint> {
         val indices = intArrayOf(
@@ -394,13 +594,13 @@ class PushUpDetector(
         return map
     }
 
-    private fun upperVisibility(
-        shoulder: PoseLandmarkPoint?,
-        elbow: PoseLandmarkPoint?,
-        wrist: PoseLandmarkPoint?
+    private fun avgVisibility(
+        a: PoseLandmarkPoint?,
+        b: PoseLandmarkPoint?,
+        c: PoseLandmarkPoint?
     ): Float {
-        if (shoulder == null || elbow == null || wrist == null) return 0f
-        return (shoulder.visibility + elbow.visibility + wrist.visibility) / 3f
+        if (a == null || b == null || c == null) return 0f
+        return (a.visibility + b.visibility + c.visibility) / 3f
     }
 
     private fun inFrame(pt: PoseLandmarkPoint): Boolean {

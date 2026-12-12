@@ -5,6 +5,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -24,6 +27,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import `fun`.octadevs.repduels.cv.ExerciseType
 import `fun`.octadevs.repduels.cv.PushUpType
 import `fun`.octadevs.repduels.data.DuelConnectionState
 import `fun`.octadevs.repduels.data.OnlineMatchSummary
@@ -52,6 +56,7 @@ private object Routes {
     const val AUTH = "auth"
 
     fun camera(type: PushUpType, durationSeconds: Int) = "camera/${type.name}/$durationSeconds"
+    fun cameraExercise(type: ExerciseType, durationSeconds: Int) = "camera/${type.name}/$durationSeconds"
 }
 
 class MainActivity : ComponentActivity() {
@@ -87,6 +92,7 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
 
     var isOnlineMode by remember { mutableStateOf(false) }
     var selectedPushUpType by remember { mutableStateOf(settings.preferredPushUpType) }
+    var selectedExerciseType by remember { mutableStateOf(settings.preferredExerciseType) }
     var selectedDurationSeconds by remember { mutableIntStateOf(settings.preferredDurationSeconds) }
     var recentOnlineMatches by remember { mutableStateOf<List<OnlineMatchSummary>>(emptyList()) }
     var lastSessionResult by remember { mutableStateOf<SessionResultData?>(null) }
@@ -131,6 +137,8 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
         NavHost(
             navController = navController,
             startDestination = Routes.SPLASH,
+            enterTransition = { fadeIn(animationSpec = tween(220)) },
+            exitTransition = { fadeOut(animationSpec = tween(180)) },
             modifier = Modifier.fillMaxSize()
         ) {
             composable(Routes.SPLASH) {
@@ -148,7 +156,15 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
                     isOnlineMode = isOnlineMode,
                     onToggleMode = { isOnlineMode = it },
                     selectedPushUpType = selectedPushUpType,
-                    onSelectPushUpType = { selectedPushUpType = it },
+                    onSelectPushUpType = {
+                        selectedPushUpType = it
+                        selectedExerciseType = ExerciseType.fromPushUpType(it)
+                    },
+                    selectedExerciseType = selectedExerciseType,
+                    onSelectExerciseType = {
+                        selectedExerciseType = it
+                        selectedPushUpType = it.toPushUpType()
+                    },
                     selectedDurationSeconds = selectedDurationSeconds,
                     onSelectDuration = { selectedDurationSeconds = it },
                     practiceStats = practiceStats,
@@ -159,6 +175,9 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
                     duelError = duelError,
                     onStartPractice = { type, duration ->
                         navController.navigate(Routes.camera(type, duration))
+                    },
+                    onStartExercisePractice = { ex, duration ->
+                        navController.navigate(Routes.cameraExercise(ex, duration))
                     },
                     onStartOnlineQueue = { duration ->
                         repository.connectSocket()
@@ -180,13 +199,18 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
                     navArgument("duration") { type = NavType.IntType }
                 )
             ) { entry ->
-                val typeArg = entry.arguments?.getString("type") ?: PushUpType.NORMAL.name
+                val typeArg = entry.arguments?.getString("type") ?: ExerciseType.NORMAL_PUSHUP.name
                 val durationArg = entry.arguments?.getInt("duration") ?: 60
-                val pushUpType = runCatching { PushUpType.valueOf(typeArg) }.getOrDefault(PushUpType.NORMAL)
+                val exerciseType = runCatching { ExerciseType.valueOf(typeArg) }.getOrElse {
+                    val legacy = runCatching { PushUpType.valueOf(typeArg) }.getOrDefault(PushUpType.NORMAL)
+                    ExerciseType.fromPushUpType(legacy)
+                }
+                val pushUpType = exerciseType.toPushUpType()
 
                 CameraDuelScreen(
                     isOnlineDuel = false,
                     initialPushUpType = pushUpType,
+                    initialExerciseType = exerciseType,
                     durationSeconds = durationArg,
                     settings = settings,
                     currentUser = currentUser,
@@ -201,6 +225,27 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
                         lastSessionResult = SessionResultData(
                             isOnline = false,
                             pushupType = finishedType,
+                            exerciseType = ExerciseType.fromPushUpType(finishedType),
+                            myReps = reps,
+                            durationSeconds = elapsed,
+                            avgAlignment = avgAlignment
+                        )
+                        navController.navigate(Routes.RESULTS) {
+                            popUpTo(Routes.ARENA)
+                        }
+                    },
+                    onFinishSoloExercise = { finishedExercise, reps, elapsed, avgAlignment ->
+                        repository.savePracticeSession(
+                            pushupType = finishedExercise.toPushUpType(),
+                            reps = reps,
+                            durationSeconds = elapsed,
+                            avgAlignment = avgAlignment,
+                            exerciseType = finishedExercise
+                        )
+                        lastSessionResult = SessionResultData(
+                            isOnline = false,
+                            pushupType = finishedExercise.toPushUpType(),
+                            exerciseType = finishedExercise,
                             myReps = reps,
                             durationSeconds = elapsed,
                             avgAlignment = avgAlignment
@@ -262,13 +307,15 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
                 )
                 ResultsScreen(
                     result = result,
+                    aiCoachEnabled = settings.aiCoachEnabled,
+                    nvidiaApiKey = settings.nvidiaApiKey,
                     onDoneToArena = {
                         navController.navigate(Routes.ARENA) {
                             popUpTo(Routes.ARENA) { inclusive = true }
                         }
                     },
                     onTrainAgain = {
-                        navController.navigate(Routes.camera(result.pushupType, selectedDurationSeconds)) {
+                        navController.navigate(Routes.cameraExercise(result.exerciseType, selectedDurationSeconds)) {
                             popUpTo(Routes.ARENA)
                         }
                     },

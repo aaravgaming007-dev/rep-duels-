@@ -48,6 +48,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import `fun`.octadevs.repduels.R
 import `fun`.octadevs.repduels.cv.Sensitivity
@@ -68,6 +69,7 @@ fun SettingsScreen(
 ) {
     val uriHandler = LocalUriHandler.current
     var serverUrlInput by remember(settings.serverUrl) { mutableStateOf(settings.serverUrl) }
+    var nvidiaKeyInput by remember(settings.nvidiaApiKey) { mutableStateOf(settings.nvidiaApiKey) }
     var savedNotice by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -174,12 +176,46 @@ fun SettingsScreen(
                 HorizontalDivider(color = RepDuelsColors.EspressoBorder)
                 ToggleRow(
                     title = "Haptic Pulse",
-                    subtitle = "Subtle vibration when a push-up rep locks in",
+                    subtitle = "Subtle vibration when a rep locks in",
                     checked = settings.hapticsEnabled,
                     onCheckedChange = { enabled ->
                         onUpdateSettings { it.copy(hapticsEnabled = enabled) }
                     }
                 )
+                HorizontalDivider(color = RepDuelsColors.EspressoBorder)
+                ToggleRow(
+                    title = "NVIDIA AI Form Coach",
+                    subtitle = "Live & post-set biomechanical feedback via NIM",
+                    checked = settings.aiCoachEnabled,
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings { it.copy(aiCoachEnabled = enabled) }
+                    }
+                )
+                OutlinedTextField(
+                    value = nvidiaKeyInput,
+                    onValueChange = { nvidiaKeyInput = it },
+                    label = { Text("NVIDIA NIM API Key (nvapi-...)") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = RepDuelsColors.PrimaryVermilion,
+                        unfocusedBorderColor = RepDuelsColors.EspressoBorder,
+                        focusedTextColor = RepDuelsColors.Alabaster,
+                        unfocusedTextColor = RepDuelsColors.Alabaster
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = {
+                        onUpdateSettings { it.copy(nvidiaApiKey = nvidiaKeyInput.trim()) }
+                        savedNotice = true
+                    },
+                    shape = PillShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = RepDuelsColors.EspressoElevated),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("SAVE AI COACH KEY", style = MaterialTheme.typography.labelSmall)
+                }
             }
         }
 
