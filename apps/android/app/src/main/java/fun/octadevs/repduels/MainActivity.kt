@@ -1,0 +1,344 @@
+package `fun`.octadevs.repduels
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import `fun`.octadevs.repduels.cv.PushUpType
+import `fun`.octadevs.repduels.data.DuelConnectionState
+import `fun`.octadevs.repduels.data.OnlineMatchSummary
+import `fun`.octadevs.repduels.data.RepDuelsRepository
+import `fun`.octadevs.repduels.ui.components.FloatingNavDock
+import `fun`.octadevs.repduels.ui.components.NavTab
+import `fun`.octadevs.repduels.ui.screens.ArenaDashboardScreen
+import `fun`.octadevs.repduels.ui.screens.AuthScreen
+import `fun`.octadevs.repduels.ui.screens.CameraDuelScreen
+import `fun`.octadevs.repduels.ui.screens.LeaderboardScreen
+import `fun`.octadevs.repduels.ui.screens.ResultsScreen
+import `fun`.octadevs.repduels.ui.screens.SessionResultData
+import `fun`.octadevs.repduels.ui.screens.SettingsScreen
+import `fun`.octadevs.repduels.ui.screens.SplashScreen
+import `fun`.octadevs.repduels.ui.theme.RepDuelsColors
+import `fun`.octadevs.repduels.ui.theme.RepDuelsTheme
+
+private object Routes {
+    const val SPLASH = "splash"
+    const val ARENA = "arena"
+    const val CAMERA = "camera/{type}/{duration}"
+    const val DUEL = "duel"
+    const val RESULTS = "results"
+    const val BOARD = "board"
+    const val SETTINGS = "settings"
+    const val AUTH = "auth"
+
+    fun camera(type: PushUpType, durationSeconds: Int) = "camera/${type.name}/$durationSeconds"
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(RepDuelsColors.Espresso.toArgb()),
+            navigationBarStyle = SystemBarStyle.dark(RepDuelsColors.Espresso.toArgb())
+        )
+        val repository = RepDuelsRepository(applicationContext)
+
+        setContent {
+            RepDuelsTheme {
+                RepDuelsApp(repository = repository)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RepDuelsApp(repository: RepDuelsRepository) {
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+
+    val settings by repository.settings.collectAsState()
+    val practiceLogs by repository.practiceLogs.collectAsState()
+    val practiceStats by repository.practiceStats.collectAsState()
+    val currentUser by repository.currentUser.collectAsState()
+    val duelConnectionState by repository.duelConnectionState.collectAsState()
+    val activeMatch by repository.activeMatch.collectAsState()
+    val duelError by repository.duelError.collectAsState()
+
+    var isOnlineMode by remember { mutableStateOf(false) }
+    var selectedPushUpType by remember { mutableStateOf(settings.preferredPushUpType) }
+    var selectedDurationSeconds by remember { mutableIntStateOf(settings.preferredDurationSeconds) }
+    var recentOnlineMatches by remember { mutableStateOf<List<OnlineMatchSummary>>(emptyList()) }
+    var lastSessionResult by remember { mutableStateOf<SessionResultData?>(null) }
+
+    LaunchedEffect(settings.preferredDurationSeconds) {
+        selectedDurationSeconds = settings.preferredDurationSeconds
+    }
+
+    LaunchedEffect(currentUser?.id) {
+        if (currentUser != null) {
+            repository.fetchMe()
+            repository.fetchRecentMatches().onSuccess { recentOnlineMatches = it }
+        } else {
+            recentOnlineMatches = emptyList()
+        }
+    }
+
+    // Automatically enter CameraDuelScreen when matchmaking finds an active 1v1 match
+    LaunchedEffect(activeMatch?.matchId, duelConnectionState) {
+        if (activeMatch != null &&
+            duelConnectionState == DuelConnectionState.IN_MATCH &&
+            currentRoute != Routes.DUEL &&
+            currentRoute != Routes.RESULTS
+        ) {
+            navController.navigate(Routes.DUEL) {
+                launchSingleTop = true
+            }
+        }
+    }
+
+    val showDock = currentRoute == Routes.ARENA ||
+        currentRoute == Routes.BOARD ||
+        currentRoute == Routes.SETTINGS
+
+    val selectedTab = when (currentRoute) {
+        Routes.BOARD -> NavTab.BOARD
+        Routes.SETTINGS -> NavTab.SETTINGS
+        else -> NavTab.ARENA
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        NavHost(
+            navController = navController,
+            startDestination = Routes.SPLASH,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            composable(Routes.SPLASH) {
+                SplashScreen(
+                    onFinished = {
+                        navController.navigate(Routes.ARENA) {
+                            popUpTo(Routes.SPLASH) { inclusive = true }
+                        }
+                    }
+                )
+            }
+
+            composable(Routes.ARENA) {
+                ArenaDashboardScreen(
+                    isOnlineMode = isOnlineMode,
+                    onToggleMode = { isOnlineMode = it },
+                    selectedPushUpType = selectedPushUpType,
+                    onSelectPushUpType = { selectedPushUpType = it },
+                    selectedDurationSeconds = selectedDurationSeconds,
+                    onSelectDuration = { selectedDurationSeconds = it },
+                    practiceStats = practiceStats,
+                    practiceLogs = practiceLogs,
+                    recentOnlineMatches = recentOnlineMatches,
+                    currentUser = currentUser,
+                    duelConnectionState = duelConnectionState,
+                    duelError = duelError,
+                    onStartPractice = { type, duration ->
+                        navController.navigate(Routes.camera(type, duration))
+                    },
+                    onStartOnlineQueue = { duration ->
+                        repository.connectSocket()
+                        repository.joinQueue(duration)
+                    },
+                    onCancelOnlineQueue = {
+                        repository.leaveQueue()
+                    },
+                    onOpenAuth = {
+                        navController.navigate(Routes.AUTH)
+                    }
+                )
+            }
+
+            composable(
+                route = Routes.CAMERA,
+                arguments = listOf(
+                    navArgument("type") { type = NavType.StringType },
+                    navArgument("duration") { type = NavType.IntType }
+                )
+            ) { entry ->
+                val typeArg = entry.arguments?.getString("type") ?: PushUpType.NORMAL.name
+                val durationArg = entry.arguments?.getInt("duration") ?: 60
+                val pushUpType = runCatching { PushUpType.valueOf(typeArg) }.getOrDefault(PushUpType.NORMAL)
+
+                CameraDuelScreen(
+                    isOnlineDuel = false,
+                    initialPushUpType = pushUpType,
+                    durationSeconds = durationArg,
+                    settings = settings,
+                    currentUser = currentUser,
+                    activeMatch = null,
+                    onFinishSolo = { finishedType, reps, elapsed, avgAlignment ->
+                        repository.savePracticeSession(
+                            pushupType = finishedType,
+                            reps = reps,
+                            durationSeconds = elapsed,
+                            avgAlignment = avgAlignment
+                        )
+                        lastSessionResult = SessionResultData(
+                            isOnline = false,
+                            pushupType = finishedType,
+                            myReps = reps,
+                            durationSeconds = elapsed,
+                            avgAlignment = avgAlignment
+                        )
+                        navController.navigate(Routes.RESULTS) {
+                            popUpTo(Routes.ARENA)
+                        }
+                    },
+                    onOnlineReady = { _, _ -> },
+                    onOnlineTelemetry = { _, _, _, _ -> },
+                    onOnlineSubmitRep = { _, _ -> },
+                    onOnlineForfeit = {},
+                    onOnlineFinished = {},
+                    onCancelExit = { navController.popBackStack() }
+                )
+            }
+
+            composable(Routes.DUEL) {
+                CameraDuelScreen(
+                    isOnlineDuel = true,
+                    initialPushUpType = PushUpType.NORMAL,
+                    durationSeconds = activeMatch?.durationSeconds ?: selectedDurationSeconds,
+                    settings = settings,
+                    currentUser = currentUser,
+                    activeMatch = activeMatch,
+                    onFinishSolo = { _, _, _, _ -> },
+                    onOnlineReady = { matchId, camReady ->
+                        repository.setMatchReady(matchId, camReady)
+                    },
+                    onOnlineTelemetry = { matchId, poseState, conf, camReady ->
+                        repository.sendTelemetry(matchId, poseState, conf, camReady)
+                    },
+                    onOnlineSubmitRep = { matchId, rep ->
+                        repository.submitRep(matchId, rep)
+                    },
+                    onOnlineForfeit = { matchId ->
+                        repository.forfeitMatch(matchId)
+                        navController.popBackStack(Routes.ARENA, inclusive = false)
+                    },
+                    onOnlineFinished = { resultData ->
+                        lastSessionResult = resultData
+                        navController.navigate(Routes.RESULTS) {
+                            popUpTo(Routes.ARENA)
+                        }
+                    },
+                    onCancelExit = {
+                        navController.popBackStack(Routes.ARENA, inclusive = false)
+                    }
+                )
+            }
+
+            composable(Routes.RESULTS) {
+                val result = lastSessionResult ?: SessionResultData(
+                    isOnline = false,
+                    pushupType = selectedPushUpType,
+                    myReps = 0,
+                    durationSeconds = selectedDurationSeconds,
+                    avgAlignment = 1f
+                )
+                ResultsScreen(
+                    result = result,
+                    onDoneToArena = {
+                        navController.navigate(Routes.ARENA) {
+                            popUpTo(Routes.ARENA) { inclusive = true }
+                        }
+                    },
+                    onTrainAgain = {
+                        navController.navigate(Routes.camera(result.pushupType, selectedDurationSeconds)) {
+                            popUpTo(Routes.ARENA)
+                        }
+                    },
+                    onViewLeaderboard = {
+                        navController.navigate(Routes.BOARD) {
+                            popUpTo(Routes.ARENA)
+                        }
+                    }
+                )
+            }
+
+            composable(Routes.BOARD) {
+                LeaderboardScreen(
+                    onFetchLeaderboard = { period -> repository.fetchLeaderboard(period = period, limit = 50) },
+                    currentUserId = currentUser?.id
+                )
+            }
+
+            composable(Routes.SETTINGS) {
+                SettingsScreen(
+                    settings = settings,
+                    currentUser = currentUser,
+                    onUpdateSettings = { updater -> repository.updateSettings(updater) },
+                    onClearPracticeLogs = { repository.clearPracticeLogs() },
+                    onLogout = { repository.logout() },
+                    onOpenAuth = { navController.navigate(Routes.AUTH) }
+                )
+            }
+
+            composable(Routes.AUTH) {
+                AuthScreen(
+                    onLogin = { email, password -> repository.login(email, password) },
+                    onRegister = { email, password, username, country ->
+                        repository.register(email, password, username, country)
+                    },
+                    onSuccess = { navController.popBackStack() },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+        }
+
+        if (showDock) {
+            FloatingNavDock(
+                selectedTab = selectedTab,
+                onSelectTab = { tab ->
+                    when (tab) {
+                        NavTab.ARENA -> navController.navigate(Routes.ARENA) {
+                            popUpTo(Routes.ARENA) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                        NavTab.NORMAL -> {
+                            selectedPushUpType = PushUpType.NORMAL
+                            navController.navigate(Routes.camera(PushUpType.NORMAL, selectedDurationSeconds))
+                        }
+                        NavTab.KNEE -> {
+                            selectedPushUpType = PushUpType.KNEE
+                            navController.navigate(Routes.camera(PushUpType.KNEE, selectedDurationSeconds))
+                        }
+                        NavTab.BOARD -> navController.navigate(Routes.BOARD) {
+                            popUpTo(Routes.ARENA)
+                            launchSingleTop = true
+                        }
+                        NavTab.SETTINGS -> navController.navigate(Routes.SETTINGS) {
+                            popUpTo(Routes.ARENA)
+                            launchSingleTop = true
+                        }
+                    }
+                },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
+    }
+}

@@ -1,0 +1,805 @@
+package fun.octadevs.repduels.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import fun.octadevs.repduels.cv.CompletedRep
+import fun.octadevs.repduels.cv.PushUpState
+import fun.octadevs.repduels.cv.PushUpType
+import fun.octadevs.repduels.cv.Sensitivity
+import io.socket.client.IO
+import io.socket.client.Socket
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URI
+import java.util.Calendar
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+data class AppSettings(
+    val sensitivity: Sensitivity = Sensitivity.BALANCED,
+    val soundEnabled: Boolean = true,
+    val hapticsEnabled: Boolean = true,
+    val preferredDurationSeconds: Int = 60,
+    val preferredPushUpType: PushUpType = PushUpType.NORMAL,
+    val serverUrl: String = DEFAULT_SERVER_URL
+) {
+    companion object {
+        const val DEFAULT_SERVER_URL = "https://api.repduels.octadevs.fun"
+    }
+}
+
+data class PracticeSessionLog(
+    val id: String = UUID.randomUUID().toString(),
+    val pushupType: PushUpType,
+    val reps: Int,
+    val durationSeconds: Int,
+    val avgAlignment: Float,
+    val timestampMs: Long = System.currentTimeMillis()
+)
+
+data class PracticeStats(
+    val totalNormalReps: Int = 0,
+    val totalKneeReps: Int = 0,
+    val totalSessions: Int = 0,
+    val currentStreakDays: Int = 0,
+    val bestNormalSet: Int = 0,
+    val bestKneeSet: Int = 0
+)
+
+data class AuthUser(
+    val id: String,
+    val email: String,
+    val username: String,
+    val country: String,
+    val elo: Int,
+    val rankTitle: String,
+    val wins: Int,
+    val losses: Int,
+    val draws: Int,
+    val totalMatches: Int,
+    val totalReps: Int
+)
+
+data class LeaderboardEntry(
+    val rank: Int,
+    val userId: String,
+    val username: String,
+    val country: String,
+    val elo: Int,
+    val rankTitle: String,
+    val wins: Int,
+    val losses: Int,
+    val totalMatches: Int,
+    val winRate: Int,
+    val verifiedReps: Int
+)
+
+data class OnlineMatchSummary(
+    val matchId: String,
+    val status: String,
+    val durationSeconds: Int,
+    val myReps: Int,
+    val opponentUsername: String,
+    val opponentReps: Int,
+    val won: Boolean?,
+    val createdAt: String
+)
+
+enum class DuelConnectionState {
+    DISCONNECTED,
+    CONNECTING,
+    CONNECTED,
+    QUEUING,
+    IN_MATCH
+}
+
+data class DuelParticipant(
+    val userId: String,
+    val username: String,
+    val country: String,
+    val reps: Int,
+    val rejectedReps: Int,
+    val ready: Boolean,
+    val cameraReady: Boolean,
+    val connected: Boolean,
+    val poseState: String,
+    val confidence: Float
+)
+
+data class DuelMatchState(
+    val matchId: String,
+    val status: String,
+    val countdownRemaining: Int,
+    val timeRemaining: Int,
+    val durationSeconds: Int,
+    val participants: List<DuelParticipant>,
+    val winnerId: String?,
+    val isDraw: Boolean,
+    val endReason: String?
+)
+
+class RepDuelsRepository(context: Context) {
+
+    private val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
+        .build()
+
+    private var socket: Socket? = null
+
+    private val _settings = MutableStateFlow(loadSettings())
+    val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+
+    private val _practiceLogs = MutableStateFlow(loadPracticeLogs())
+    val practiceLogs: StateFlow<List<PracticeSessionLog>> = _practiceLogs.asStateFlow()
+
+    private val _practiceStats = MutableStateFlow(computeStats(_practiceLogs.value))
+    val practiceStats: StateFlow<PracticeStats> = _practiceStats.asStateFlow()
+
+    private val _currentUser = MutableStateFlow(loadUser())
+    val currentUser: StateFlow<AuthUser?> = _currentUser.asStateFlow()
+
+    private val _duelConnectionState = MutableStateFlow(DuelConnectionState.DISCONNECTED)
+    val duelConnectionState: StateFlow<DuelConnectionState> = _duelConnectionState.asStateFlow()
+
+    private val _activeMatch = MutableStateFlow<DuelMatchState?>(null)
+    val activeMatch: StateFlow<DuelMatchState?> = _activeMatch.asStateFlow()
+
+    private val _duelError = MutableStateFlow<String?>(null)
+    val duelError: StateFlow<String?> = _duelError.asStateFlow()
+
+    fun getAuthToken(): String? = prefs.getString(KEY_AUTH_TOKEN, null)
+
+    fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        val updated = transform(_settings.value)
+        _settings.value = updated
+        prefs.edit()
+            .putString(KEY_SENSITIVITY, updated.sensitivity.name)
+            .putBoolean(KEY_SOUND, updated.soundEnabled)
+            .putBoolean(KEY_HAPTICS, updated.hapticsEnabled)
+            .putInt(KEY_DURATION, updated.preferredDurationSeconds)
+            .putString(KEY_PUSHUP_TYPE, updated.preferredPushUpType.name)
+            .putString(KEY_SERVER_URL, updated.serverUrl.trim().trimEnd('/'))
+            .apply()
+    }
+
+    fun savePracticeSession(
+        pushupType: PushUpType,
+        reps: Int,
+        durationSeconds: Int,
+        avgAlignment: Float
+    ): PracticeSessionLog {
+        val entry = PracticeSessionLog(
+            pushupType = pushupType,
+            reps = reps,
+            durationSeconds = durationSeconds,
+            avgAlignment = avgAlignment
+        )
+        val updated = (listOf(entry) + _practiceLogs.value).take(100)
+        _practiceLogs.value = updated
+        _practiceStats.value = computeStats(updated)
+        persistPracticeLogs(updated)
+        return entry
+    }
+
+    fun clearPracticeLogs() {
+        _practiceLogs.value = emptyList()
+        _practiceStats.value = PracticeStats()
+        prefs.edit().remove(KEY_PRACTICE_LOGS).apply()
+    }
+
+    fun logout() {
+        disconnectSocket()
+        _currentUser.value = null
+        prefs.edit()
+            .remove(KEY_AUTH_TOKEN)
+            .remove(KEY_USER_JSON)
+            .apply()
+    }
+
+    suspend fun login(email: String, password: String): Result<AuthUser> = withContext(Dispatchers.IO) {
+        val baseUrl = _settings.value.serverUrl.trimEnd('/')
+        val bodyJson = JSONObject()
+            .put("email", email.trim())
+            .put("password", password)
+
+        val request = Request.Builder()
+            .url("$baseUrl/api/auth/login")
+            .post(bodyJson.toString().toRequestBody(JSON_MEDIA))
+            .build()
+
+        executeAuthRequest(request)
+    }
+
+    suspend fun register(
+        email: String,
+        password: String,
+        username: String,
+        country: String = "US"
+    ): Result<AuthUser> = withContext(Dispatchers.IO) {
+        val baseUrl = _settings.value.serverUrl.trimEnd('/')
+        val bodyJson = JSONObject()
+            .put("email", email.trim())
+            .put("password", password)
+            .put("username", username.trim())
+            .put("country", country.uppercase().take(2).ifEmpty { "US" })
+
+        val request = Request.Builder()
+            .url("$baseUrl/api/auth/register")
+            .post(bodyJson.toString().toRequestBody(JSON_MEDIA))
+            .build()
+
+        executeAuthRequest(request)
+    }
+
+    suspend fun fetchMe(): Result<AuthUser> = withContext(Dispatchers.IO) {
+        val token = getAuthToken() ?: return@withContext Result.failure(IllegalStateException("Not signed in"))
+        val baseUrl = _settings.value.serverUrl.trimEnd('/')
+        val request = Request.Builder()
+            .url("$baseUrl/api/auth/me")
+            .header("Authorization", "Bearer $token")
+            .get()
+            .build()
+
+        try {
+            httpClient.newCall(request).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    return@withContext Result.failure(Exception(parseErrorMessage(raw, "Failed to fetch profile")))
+                }
+                val json = JSONObject(raw)
+                val userObj = json.getJSONObject("user")
+                val user = parseAuthUser(userObj)
+                saveUser(user, token)
+                Result.success(user)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchLeaderboard(
+        period: String = "GLOBAL",
+        limit: Int = 50
+    ): Result<List<LeaderboardEntry>> = withContext(Dispatchers.IO) {
+        val baseUrl = _settings.value.serverUrl.trimEnd('/')
+        val request = Request.Builder()
+            .url("$baseUrl/api/leaderboard?period=$period&limit=$limit")
+            .get()
+            .build()
+
+        try {
+            httpClient.newCall(request).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    return@withContext Result.failure(Exception(parseErrorMessage(raw, "Failed to load leaderboard")))
+                }
+                val json = JSONObject(raw)
+                val arr = json.optJSONArray("entries") ?: JSONArray()
+                val list = buildList(arr.length()) {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.getJSONObject(i)
+                        add(
+                            LeaderboardEntry(
+                                rank = o.optInt("rank", i + 1),
+                                userId = o.optString("userId"),
+                                username = o.optString("username", "Contender"),
+                                country = o.optString("country", "US"),
+                                elo = o.optInt("elo", 1000),
+                                rankTitle = o.optString("rankTitle", "Contender"),
+                                wins = o.optInt("wins", 0),
+                                losses = o.optInt("losses", 0),
+                                totalMatches = o.optInt("totalMatches", 0),
+                                winRate = o.optInt("winRate", 0),
+                                verifiedReps = o.optInt("verifiedReps", 0)
+                            )
+                        )
+                    }
+                }
+                Result.success(list)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchRecentMatches(): Result<List<OnlineMatchSummary>> = withContext(Dispatchers.IO) {
+        val token = getAuthToken() ?: return@withContext Result.success(emptyList())
+        val baseUrl = _settings.value.serverUrl.trimEnd('/')
+        val myId = _currentUser.value?.id
+        val request = Request.Builder()
+            .url("$baseUrl/api/matches/recent")
+            .header("Authorization", "Bearer $token")
+            .get()
+            .build()
+
+        try {
+            httpClient.newCall(request).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    return@withContext Result.failure(Exception(parseErrorMessage(raw, "Failed to load matches")))
+                }
+                val json = JSONObject(raw)
+                val arr = json.optJSONArray("matches") ?: JSONArray()
+                val list = buildList(arr.length()) {
+                    for (i in 0 until arr.length()) {
+                        val m = arr.getJSONObject(i)
+                        val parts = m.optJSONArray("participants") ?: JSONArray()
+                        var myReps = 0
+                        var oppName = "Opponent"
+                        var oppReps = 0
+                        for (j in 0 until parts.length()) {
+                            val p = parts.getJSONObject(j)
+                            val uid = p.optString("userId")
+                            val reps = p.optInt("verifiedReps", 0)
+                            if (uid == myId) {
+                                myReps = reps
+                            } else {
+                                oppReps = reps
+                                oppName = p.optJSONObject("user")
+                                    ?.optJSONObject("profile")
+                                    ?.optString("username", "Opponent")
+                                    ?: "Opponent"
+                            }
+                        }
+                        val resultObj = m.optJSONObject("result")
+                        val winnerId = resultObj?.optString("winnerId")?.takeIf { it.isNotEmpty() && it != "null" }
+                        val won = when {
+                            winnerId == null -> null
+                            myId == null -> null
+                            else -> winnerId == myId
+                        }
+                        add(
+                            OnlineMatchSummary(
+                                matchId = m.optString("id"),
+                                status = m.optString("status", "COMPLETED"),
+                                durationSeconds = m.optInt("durationSeconds", 60),
+                                myReps = myReps,
+                                opponentUsername = oppName,
+                                opponentReps = oppReps,
+                                won = won,
+                                createdAt = m.optString("createdAt", "")
+                            )
+                        )
+                    }
+                }
+                Result.success(list)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    // --- Socket.IO Online 1v1 Duels ---
+
+    fun connectSocket() {
+        val token = getAuthToken()
+        if (token.isNullOrBlank()) {
+            _duelError.value = "Sign in required for Online 1v1 Duels"
+            return
+        }
+        if (socket?.connected() == true) return
+
+        disconnectSocket()
+        _duelError.value = null
+        _duelConnectionState.value = DuelConnectionState.CONNECTING
+
+        try {
+            val baseUrl = _settings.value.serverUrl.trimEnd('/')
+            val opts = IO.Options.builder()
+                .setAuth(mapOf("token" to token))
+                .setReconnection(true)
+                .setTransports(arrayOf("websocket", "polling"))
+                .build()
+
+            val sock = IO.socket(URI.create(baseUrl), opts)
+            registerSocketListeners(sock)
+            socket = sock
+            sock.connect()
+        } catch (e: Exception) {
+            _duelConnectionState.value = DuelConnectionState.DISCONNECTED
+            _duelError.value = e.message ?: "Failed to connect to duel server"
+        }
+    }
+
+    fun disconnectSocket() {
+        socket?.off()
+        socket?.disconnect()
+        socket = null
+        _duelConnectionState.value = DuelConnectionState.DISCONNECTED
+        _activeMatch.value = null
+    }
+
+    fun clearDuelError() {
+        _duelError.value = null
+    }
+
+    fun joinQueue(durationSeconds: Int = _settings.value.preferredDurationSeconds) {
+        val sock = socket ?: run {
+            connectSocket()
+            socket
+        } ?: return
+
+        val payload = JSONObject()
+            .put("mode", "PUSH_UP_DUEL")
+            .put("durationSeconds", durationSeconds)
+        sock.emit("queue:join", payload)
+        _duelConnectionState.value = DuelConnectionState.QUEUING
+    }
+
+    fun leaveQueue() {
+        socket?.emit("queue:leave")
+        if (_duelConnectionState.value == DuelConnectionState.QUEUING) {
+            _duelConnectionState.value = DuelConnectionState.CONNECTED
+        }
+    }
+
+    fun setMatchReady(matchId: String, cameraReady: Boolean = true) {
+        val payload = JSONObject()
+            .put("matchId", matchId)
+            .put("cameraReady", cameraReady)
+        socket?.emit("match:ready", payload)
+    }
+
+    fun sendTelemetry(
+        matchId: String,
+        poseState: PushUpState,
+        confidence: Float,
+        cameraReady: Boolean = true
+    ) {
+        val payload = JSONObject()
+            .put("matchId", matchId)
+            .put("poseState", poseState.name)
+            .put("confidence", confidence.toDouble())
+            .put("cameraReady", cameraReady)
+        socket?.emit("match:telemetry", payload)
+    }
+
+    fun submitRep(matchId: String, rep: CompletedRep) {
+        val seqArr = JSONArray().apply {
+            rep.stateSequence.forEach { put(it.name) }
+        }
+        val payload = JSONObject()
+            .put("matchId", matchId)
+            .put("repNumber", rep.repNumber)
+            .put("timestampMs", rep.timestampMs)
+            .put("durationMs", rep.durationMs)
+            .put("minElbowAngle", rep.minElbowAngle)
+            .put("maxElbowAngle", rep.maxElbowAngle)
+            .put("avgVisibility", rep.avgVisibility.toDouble())
+            .put("alignmentScore", rep.alignmentScore.toDouble())
+            .put("stateSequence", seqArr)
+        socket?.emit("match:rep", payload)
+    }
+
+    fun forfeitMatch(matchId: String) {
+        socket?.emit("match:forfeit", JSONObject().put("matchId", matchId))
+    }
+
+    fun requestRematch(matchId: String) {
+        socket?.emit("rematch:request", JSONObject().put("matchId", matchId))
+    }
+
+    fun acceptRematch(matchId: String) {
+        socket?.emit("rematch:accept", JSONObject().put("matchId", matchId))
+    }
+
+    private fun registerSocketListeners(sock: Socket) {
+        sock.on(Socket.EVENT_CONNECT) {
+            _duelConnectionState.value = DuelConnectionState.CONNECTED
+            _duelError.value = null
+        }
+        sock.on(Socket.EVENT_DISCONNECT) {
+            _duelConnectionState.value = DuelConnectionState.DISCONNECTED
+        }
+        sock.on(Socket.EVENT_CONNECT_ERROR) { args ->
+            _duelConnectionState.value = DuelConnectionState.DISCONNECTED
+            val msg = args.firstOrNull()?.toString() ?: "Socket connection error"
+            _duelError.value = msg
+        }
+        sock.on("queue:joined") {
+            _duelConnectionState.value = DuelConnectionState.QUEUING
+        }
+        sock.on("queue:cancelled") {
+            _duelConnectionState.value = DuelConnectionState.CONNECTED
+        }
+        sock.on("queue:error") { args ->
+            val obj = args.firstOrNull() as? JSONObject
+            _duelError.value = obj?.optString("message") ?: "Queue error"
+            _duelConnectionState.value = DuelConnectionState.CONNECTED
+        }
+        sock.on("match:found") { args ->
+            val obj = args.firstOrNull() as? JSONObject ?: return@on
+            val matchId = obj.optString("matchId")
+            _duelConnectionState.value = DuelConnectionState.IN_MATCH
+            sock.emit("match:join", JSONObject().put("matchId", matchId))
+        }
+        sock.on("match:state") { args ->
+            val obj = args.firstOrNull() as? JSONObject ?: return@on
+            _activeMatch.value = parseMatchState(obj)
+            _duelConnectionState.value = DuelConnectionState.IN_MATCH
+        }
+        sock.on("match:countdown") { args ->
+            val obj = args.firstOrNull() as? JSONObject ?: return@on
+            val rem = obj.optInt("secondsRemaining", 0)
+            _activeMatch.value = _activeMatch.value?.copy(
+                status = "COUNTDOWN",
+                countdownRemaining = rem
+            )
+        }
+        sock.on("match:tick") { args ->
+            val obj = args.firstOrNull() as? JSONObject ?: return@on
+            val rem = obj.optInt("secondsRemaining", 0)
+            _activeMatch.value = _activeMatch.value?.copy(
+                status = "ACTIVE",
+                timeRemaining = rem
+            )
+        }
+        sock.on("match:rep_accepted") { args ->
+            val obj = args.firstOrNull() as? JSONObject ?: return@on
+            val uid = obj.optString("userId")
+            val totalReps = obj.optInt("totalReps", 0)
+            _activeMatch.value = _activeMatch.value?.let { current ->
+                current.copy(
+                    participants = current.participants.map { p ->
+                        if (p.userId == uid) p.copy(reps = totalReps) else p
+                    }
+                )
+            }
+        }
+        sock.on("match:completed") { args ->
+            val obj = args.firstOrNull() as? JSONObject ?: return@on
+            _activeMatch.value = parseMatchState(obj)
+        }
+        sock.on("match:error") { args ->
+            val obj = args.firstOrNull() as? JSONObject
+            _duelError.value = obj?.optString("message") ?: "Match error"
+        }
+        sock.on("rematch:accepted") { args ->
+            val obj = args.firstOrNull() as? JSONObject ?: return@on
+            val newMatchId = obj.optString("newMatchId")
+            if (newMatchId.isNotEmpty()) {
+                sock.emit("match:join", JSONObject().put("matchId", newMatchId))
+            }
+        }
+    }
+
+    private fun parseMatchState(obj: JSONObject): DuelMatchState {
+        val partsArr = obj.optJSONArray("participants") ?: JSONArray()
+        val participants = buildList(partsArr.length()) {
+            for (i in 0 until partsArr.length()) {
+                val p = partsArr.getJSONObject(i)
+                add(
+                    DuelParticipant(
+                        userId = p.optString("userId"),
+                        username = p.optString("username", "Player"),
+                        country = p.optString("country", "US"),
+                        reps = p.optInt("reps", 0),
+                        rejectedReps = p.optInt("rejectedReps", 0),
+                        ready = p.optBoolean("ready", false),
+                        cameraReady = p.optBoolean("cameraReady", false),
+                        connected = p.optBoolean("connected", true),
+                        poseState = p.optString("poseState", "UP_POSITION"),
+                        confidence = p.optDouble("confidence", 0.0).toFloat()
+                    )
+                )
+            }
+        }
+        return DuelMatchState(
+            matchId = obj.optString("matchId"),
+            status = obj.optString("status", "WAITING"),
+            countdownRemaining = obj.optInt("countdownRemaining", 0),
+            timeRemaining = obj.optInt("timeRemaining", 60),
+            durationSeconds = obj.optInt("durationSeconds", 60),
+            participants = participants,
+            winnerId = obj.optString("winnerId").takeIf { it.isNotEmpty() && it != "null" },
+            isDraw = obj.optBoolean("isDraw", false),
+            endReason = obj.optString("endReason").takeIf { it.isNotEmpty() && it != "null" }
+        )
+    }
+
+    private fun executeAuthRequest(request: Request): Result<AuthUser> {
+        return try {
+            httpClient.newCall(request).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    return Result.failure(Exception(parseErrorMessage(raw, "Authentication failed")))
+                }
+                val json = JSONObject(raw)
+                val token = json.getString("token")
+                val userObj = json.getJSONObject("user")
+                val user = parseAuthUser(userObj)
+                saveUser(user, token)
+                Result.success(user)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private fun parseAuthUser(userObj: JSONObject): AuthUser {
+        val profile = userObj.optJSONObject("profile")
+        return AuthUser(
+            id = userObj.optString("id"),
+            email = userObj.optString("email"),
+            username = profile?.optString("username", "Contender") ?: "Contender",
+            country = profile?.optString("country", "US") ?: "US",
+            elo = profile?.optInt("elo", 1000) ?: 1000,
+            rankTitle = profile?.optString("rankTitle", "Contender") ?: "Contender",
+            wins = profile?.optInt("wins", 0) ?: 0,
+            losses = profile?.optInt("losses", 0) ?: 0,
+            draws = profile?.optInt("draws", 0) ?: 0,
+            totalMatches = profile?.optInt("totalMatches", 0) ?: 0,
+            totalReps = profile?.optInt("totalReps", 0) ?: 0
+        )
+    }
+
+    private fun saveUser(user: AuthUser, token: String) {
+        _currentUser.value = user
+        val json = JSONObject()
+            .put("id", user.id)
+            .put("email", user.email)
+            .put(
+                "profile",
+                JSONObject()
+                    .put("username", user.username)
+                    .put("country", user.country)
+                    .put("elo", user.elo)
+                    .put("rankTitle", user.rankTitle)
+                    .put("wins", user.wins)
+                    .put("losses", user.losses)
+                    .put("draws", user.draws)
+                    .put("totalMatches", user.totalMatches)
+                    .put("totalReps", user.totalReps)
+            )
+        prefs.edit()
+            .putString(KEY_AUTH_TOKEN, token)
+            .putString(KEY_USER_JSON, json.toString())
+            .apply()
+    }
+
+    private fun loadUser(): AuthUser? {
+        val raw = prefs.getString(KEY_USER_JSON, null) ?: return null
+        return try {
+            parseAuthUser(JSONObject(raw))
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun loadSettings(): AppSettings {
+        val sensName = prefs.getString(KEY_SENSITIVITY, Sensitivity.BALANCED.name)
+        val typeName = prefs.getString(KEY_PUSHUP_TYPE, PushUpType.NORMAL.name)
+        return AppSettings(
+            sensitivity = runCatching { Sensitivity.valueOf(sensName ?: "") }.getOrDefault(Sensitivity.BALANCED),
+            soundEnabled = prefs.getBoolean(KEY_SOUND, true),
+            hapticsEnabled = prefs.getBoolean(KEY_HAPTICS, true),
+            preferredDurationSeconds = prefs.getInt(KEY_DURATION, 60),
+            preferredPushUpType = runCatching { PushUpType.valueOf(typeName ?: "") }.getOrDefault(PushUpType.NORMAL),
+            serverUrl = prefs.getString(KEY_SERVER_URL, AppSettings.DEFAULT_SERVER_URL)
+                ?: AppSettings.DEFAULT_SERVER_URL
+        )
+    }
+
+    private fun loadPracticeLogs(): List<PracticeSessionLog> {
+        val raw = prefs.getString(KEY_PRACTICE_LOGS, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val type = runCatching { PushUpType.valueOf(o.optString("pushupType")) }
+                        .getOrDefault(PushUpType.NORMAL)
+                    add(
+                        PracticeSessionLog(
+                            id = o.optString("id", UUID.randomUUID().toString()),
+                            pushupType = type,
+                            reps = o.optInt("reps", 0),
+                            durationSeconds = o.optInt("durationSeconds", 60),
+                            avgAlignment = o.optDouble("avgAlignment", 1.0).toFloat(),
+                            timestampMs = o.optLong("timestampMs", 0L)
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun persistPracticeLogs(logs: List<PracticeSessionLog>) {
+        val arr = JSONArray()
+        for (log in logs) {
+            arr.put(
+                JSONObject()
+                    .put("id", log.id)
+                    .put("pushupType", log.pushupType.name)
+                    .put("reps", log.reps)
+                    .put("durationSeconds", log.durationSeconds)
+                    .put("avgAlignment", log.avgAlignment.toDouble())
+                    .put("timestampMs", log.timestampMs)
+            )
+        }
+        prefs.edit().putString(KEY_PRACTICE_LOGS, arr.toString()).apply()
+    }
+
+    private fun computeStats(logs: List<PracticeSessionLog>): PracticeStats {
+        val normal = logs.filter { it.pushupType == PushUpType.NORMAL }
+        val knee = logs.filter { it.pushupType == PushUpType.KNEE }
+        return PracticeStats(
+            totalNormalReps = normal.sumOf { it.reps },
+            totalKneeReps = knee.sumOf { it.reps },
+            totalSessions = logs.size,
+            currentStreakDays = computeStreakDays(logs),
+            bestNormalSet = normal.maxOfOrNull { it.reps } ?: 0,
+            bestKneeSet = knee.maxOfOrNull { it.reps } ?: 0
+        )
+    }
+
+    private fun computeStreakDays(logs: List<PracticeSessionLog>): Int {
+        if (logs.isEmpty()) return 0
+        val dayKeys = logs.map { dayKey(it.timestampMs) }.toSortedSet(compareByDescending { it })
+        val today = dayKey(System.currentTimeMillis())
+        val yesterday = dayKey(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(1))
+        var cursor = when {
+            dayKeys.contains(today) -> today
+            dayKeys.contains(yesterday) -> yesterday
+            else -> return 0
+        }
+        var streak = 0
+        val cal = Calendar.getInstance()
+        while (dayKeys.contains(cursor)) {
+            streak++
+            cal.timeInMillis = cursor
+            cal.add(Calendar.DAY_OF_YEAR, -1)
+            cursor = cal.timeInMillis
+        }
+        return streak
+    }
+
+    private fun dayKey(ts: Long): Long {
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = ts
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        return cal.timeInMillis
+    }
+
+    private fun parseErrorMessage(raw: String, fallback: String): String {
+        return try {
+            JSONObject(raw).optString("error").ifBlank { fallback }
+        } catch (_: Exception) {
+            fallback
+        }
+    }
+
+    companion object {
+        private const val PREFS_NAME = "repduels_prefs"
+        private const val KEY_SENSITIVITY = "sensitivity"
+        private const val KEY_SOUND = "sound_enabled"
+        private const val KEY_HAPTICS = "haptics_enabled"
+        private const val KEY_DURATION = "preferred_duration"
+        private const val KEY_PUSHUP_TYPE = "preferred_pushup_type"
+        private const val KEY_SERVER_URL = "server_url"
+        private const val KEY_AUTH_TOKEN = "auth_token"
+        private const val KEY_USER_JSON = "user_json"
+        private const val KEY_PRACTICE_LOGS = "practice_logs"
+        private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+    }
+}

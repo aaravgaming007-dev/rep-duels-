@@ -76,3 +76,42 @@ test("rejects shallow half-rep that never reaches bottom position", () => {
 
   assert.equal(completed, false);
 });
+
+test("counts 10 consecutive normal push-ups reliably", () => {
+  const detector = new PushUpDetector("NORMAL");
+  const singleRep = [165, 132, 105, 92, 118, 150, 165];
+  let t = 1000;
+  let reps = 0;
+
+  for (let rep = 0; rep < 10; rep++) {
+    for (const ang of singleRep) {
+      t += 120;
+      const res = detector.processLandmarks(makePose(ang, false), t);
+      if (res.completedRep) reps = res.completedRep.repNumber;
+    }
+  }
+
+  assert.equal(reps, 10);
+});
+
+test("counts 10 consecutive knee push-ups even with clipped lower body", () => {
+  const detector = new PushUpDetector("KNEE");
+  const singleRep = [160, 130, 108, 96, 122, 148, 160];
+  let t = 1000;
+  let reps = 0;
+  let sawSoftWarning = false;
+
+  for (let rep = 0; rep < 10; rep++) {
+    for (const ang of singleRep) {
+      t += 120;
+      const pose = makePose(ang, true);
+      pose[POSE_INDICES.LEFT_KNEE] = { x: 0.99, y: 0.5, visibility: 0.2 };
+      const res = detector.processLandmarks(pose, t);
+      if (res.framingIssue) sawSoftWarning = true;
+      if (res.completedRep) reps = res.completedRep.repNumber;
+    }
+  }
+
+  assert.equal(reps, 10);
+  assert.equal(sawSoftWarning, true);
+});

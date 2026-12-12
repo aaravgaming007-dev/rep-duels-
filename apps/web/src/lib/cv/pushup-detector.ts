@@ -76,12 +76,13 @@ export class PushUpDetector {
   private visibilitySamples: number[] = [];
   private stateSequence: PushUpState[] = ["UP_POSITION"];
 
-  private readonly alpha = 0.45;
-  private readonly upThreshold = 152;
-  private readonly descendingThreshold = 138;
-  private readonly bottomThreshold = 98;
-  private readonly ascendingThreshold = 112;
-  private readonly minRepIntervalMs = 450;
+  private readonly alpha = 0.55;
+  private readonly upThreshold = 144;
+  private readonly descendingThreshold = 136;
+  private readonly bottomThreshold = 112;
+  private readonly ascendingThreshold = 120;
+  private readonly minRom = 32;
+  private readonly minRepIntervalMs = 260;
 
   constructor(pushupType: PushUpType = "NORMAL") {
     this.pushupType = pushupType;
@@ -141,53 +142,31 @@ export class PushUpDetector {
       lower: useKnee ? landmarks[POSE_INDICES.RIGHT_KNEE] : landmarks[POSE_INDICES.RIGHT_ANKLE],
     };
 
-    const leftVis =
+    const leftUpperVis =
       ((leftSide.shoulder.visibility ?? 0) +
         (leftSide.elbow.visibility ?? 0) +
-        (leftSide.wrist.visibility ?? 0) +
-        (leftSide.hip.visibility ?? 0) +
-        (leftSide.lower.visibility ?? 0)) /
-      5;
+        (leftSide.wrist.visibility ?? 0)) /
+      3;
 
-    const rightVis =
+    const rightUpperVis =
       ((rightSide.shoulder.visibility ?? 0) +
         (rightSide.elbow.visibility ?? 0) +
-        (rightSide.wrist.visibility ?? 0) +
-        (rightSide.hip.visibility ?? 0) +
-        (rightSide.lower.visibility ?? 0)) /
-      5;
+        (rightSide.wrist.visibility ?? 0)) /
+      3;
 
-    const side = leftVis >= rightVis ? leftSide : rightSide;
-    const confidence = Math.max(leftVis, rightVis);
+    const side = leftUpperVis >= rightUpperVis ? leftSide : rightSide;
+    const upperConfidence = Math.max(leftUpperVis, rightUpperVis);
+    const lowerVis = ((side.hip.visibility ?? 0) + (side.lower.visibility ?? 0)) / 2;
+    const confidence = (upperConfidence * 3 + lowerVis * 2) / 5;
 
-    if (confidence < 0.45) {
+    if (upperConfidence < 0.35) {
       return {
         state: this.state,
         elbowAngle: this.smoothedAngle,
         alignmentScore: 0,
-        confidence,
+        confidence: Number(confidence.toFixed(2)),
         framingValid: false,
-        framingIssue: useKnee
-          ? "Step back so shoulder, elbow, wrist, hip & knee are visible"
-          : "Step back so shoulder, elbow, wrist, hip & ankle are visible",
-        repCount: this.repCount,
-        pushupType: this.pushupType,
-        completedRep: null,
-      };
-    }
-
-    const keyPoints = [side.shoulder, side.elbow, side.wrist, side.hip, side.lower];
-    const outOfBounds = keyPoints.some(
-      (pt) => pt.x < 0.02 || pt.x > 0.98 || pt.y < 0.02 || pt.y > 0.98
-    );
-    if (outOfBounds) {
-      return {
-        state: this.state,
-        elbowAngle: this.smoothedAngle,
-        alignmentScore: 0,
-        confidence,
-        framingValid: false,
-        framingIssue: "Body too close to frame edge — adjust camera angle",
+        framingIssue: "Keep shoulders, elbows & wrists visible in frame",
         repCount: this.repCount,
         pushupType: this.pushupType,
         completedRep: null,
@@ -198,21 +177,30 @@ export class PushUpDetector {
     this.smoothedAngle = this.alpha * rawAngle + (1 - this.alpha) * this.smoothedAngle;
     const angle = this.smoothedAngle;
 
-    const alignmentScore = calculateAlignmentScore(side.shoulder, side.hip, side.lower);
-    if (alignmentScore < 0.5) {
-      return {
-        state: this.state,
-        elbowAngle: angle,
-        alignmentScore,
-        confidence,
-        framingValid: false,
-        framingIssue: useKnee
-          ? "Keep torso straight from shoulders to knees"
-          : "Maintain straight plank alignment (avoid hip sag)",
-        repCount: this.repCount,
-        pushupType: this.pushupType,
-        completedRep: null,
-      };
+    const lowerClipped =
+      lowerVis < 0.4 ||
+      side.hip.x < 0.02 ||
+      side.hip.x > 0.98 ||
+      side.hip.y < 0.02 ||
+      side.hip.y > 0.98 ||
+      side.lower.x < 0.02 ||
+      side.lower.x > 0.98 ||
+      side.lower.y < 0.02 ||
+      side.lower.y > 0.98;
+
+    const alignmentScore = lowerClipped
+      ? 0.75
+      : calculateAlignmentScore(side.shoulder, side.hip, side.lower);
+
+    let softWarning: string | null = null;
+    if (lowerClipped) {
+      softWarning = useKnee
+        ? "Knees/hips partially clipped — counting via upper body"
+        : "Lower body partially clipped — counting via upper body";
+    } else if (alignmentScore < 0.5) {
+      softWarning = useKnee
+        ? "Keep torso straight from shoulders to knees"
+        : "Maintain straight plank alignment (avoid hip sag)";
     }
 
     let completedRep: Omit<RepSubmissionPayload, "matchId"> | null = null;
@@ -274,7 +262,7 @@ export class PushUpDetector {
           const durationMs = Math.max(350, nowMs - this.repStartTimestamp);
           const rom = this.maxElbowAngleInRep - this.minElbowAngleInRep;
 
-          if (sinceLast >= this.minRepIntervalMs && rom >= 48) {
+          if (sinceLast >= this.minRepIntervalMs && rom >= this.minRom) {
             this.state = "REP_COMPLETED";
             this.stateSequence.push("REP_COMPLETED");
             this.repCount += 1;
@@ -311,8 +299,8 @@ export class PushUpDetector {
       elbowAngle: Math.round(angle),
       alignmentScore: Number(alignmentScore.toFixed(2)),
       confidence: Number(confidence.toFixed(2)),
-      framingValid: true,
-      framingIssue: null,
+      framingValid: softWarning === null,
+      framingIssue: softWarning,
       repCount: this.repCount,
       pushupType: this.pushupType,
       completedRep,
