@@ -45,11 +45,12 @@ jobs:
               -dname "CN=RepDuels, OU=OctaDevs, O=OctaDevs, L=Global, S=Global, C=US"
           fi
 
+          set -o pipefail
           gradle testReleaseUnitTest assembleRelease --no-daemon --stacktrace \
             -Pandroid.injected.signing.store.file="$KEYSTORE_PATH" \
             -Pandroid.injected.signing.store.password="$KS_PASS" \
             -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$KEY_PASS"
+            -Pandroid.injected.signing.key.password="$KEY_PASS" 2>&1 | tee "$RUNNER_TEMP/gradle.log"
 
           ls -la app/build/outputs/apk/release/
           APK_FILE=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
