@@ -25,9 +25,30 @@ jobs:
         with:
           gradle-version: "8.10.2"
 
+      - name: Accept Android SDK Licenses
+        run: |
+          if [ -d "$ANDROID_HOME/cmdline-tools" ]; then
+            SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name "sdkmanager" | head -n 1)
+            if [ -n "$SDKMANAGER" ]; then
+              yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            fi
+          fi
+
       - name: Run Native Unit Tests
         working-directory: apps/android
-        run: gradle testReleaseUnitTest --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          gradle testReleaseUnitTest --no-daemon --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-test.log"
+
+      - name: Post Gradle Test Failure Summary
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/gradle-test.log" ]; then
+            echo "### Gradle Failure Tail" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            tail -n 80 "$RUNNER_TEMP/gradle-test.log" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Build & Sign Native Release APK
         working-directory: apps/android
