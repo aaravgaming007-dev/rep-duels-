@@ -460,9 +460,18 @@ class RepDuelsRepository(context: Context) {
         confidence: Float,
         cameraReady: Boolean = true
     ) {
+        sendTelemetry(matchId, poseState.name, confidence, cameraReady)
+    }
+
+    fun sendTelemetry(
+        matchId: String,
+        poseState: String,
+        confidence: Float,
+        cameraReady: Boolean = true
+    ) {
         val payload = JSONObject()
             .put("matchId", matchId)
-            .put("poseState", poseState.name)
+            .put("poseState", poseState)
             .put("confidence", confidence.toDouble())
             .put("cameraReady", cameraReady)
         socket?.emit("match:telemetry", payload)
