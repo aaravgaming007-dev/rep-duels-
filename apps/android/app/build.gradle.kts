@@ -10,10 +10,10 @@ android {
 
     defaultConfig {
         applicationId = "fun.octadevs.repduels"
-        minSdk = 26
+        minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val nvidiaKey = (System.getenv("NVIDIA_API_KEY") ?: "").replace("\"", "\\\"")
@@ -23,8 +23,27 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            val ksPath = System.getenv("REPDUEL_KEYSTORE_PATH")
+            if (!ksPath.isNullOrBlank()) {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("REPDUEL_KEYSTORE_PASS")
+                keyAlias = System.getenv("REPDUEL_KEY_ALIAS")
+                keyPassword = System.getenv("REPDUEL_KEY_PASS")
+            }
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+        }
+    }
+
     buildTypes {
         release {
+            val ksPath = System.getenv("REPDUEL_KEYSTORE_PATH")
+            if (!ksPath.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = false
             isShrinkResources = false
             proguardFiles(

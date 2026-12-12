@@ -5,6 +5,9 @@ on:
     branches: [main, master]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-release-apk:
     name: Build Native Android Release APK
@@ -70,29 +73,38 @@ jobs:
               -dname "CN=RepDuels, OU=OctaDevs, O=OctaDevs, L=Global, S=Global, C=US"
           fi
 
-          gradle assembleRelease --no-daemon --stacktrace \
-            -Pandroid.injected.signing.store.file="$KEYSTORE_PATH" \
-            -Pandroid.injected.signing.store.password="$KS_PASS" \
-            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$KEY_PASS"
+          export REPDUEL_KEYSTORE_PATH="$KEYSTORE_PATH"
+          export REPDUEL_KEYSTORE_PASS="$KS_PASS"
+          export REPDUEL_KEY_ALIAS="$KEY_ALIAS"
+          export REPDUEL_KEY_PASS="$KEY_PASS"
+
+          gradle assembleRelease --no-daemon --stacktrace
 
           ls -la app/build/outputs/apk/release/
-          APK_FILE=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          if [ -z "$APK_FILE" ]; then
-            echo "No release APK found!"
+          SIGNED_APK="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$SIGNED_APK" ]; then
+            echo "Signed app-release.apk was not generated!"
             exit 1
           fi
 
           BUILD_TOOLS_DIR=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)
           if [ -n "$BUILD_TOOLS_DIR" ] && [ -x "$BUILD_TOOLS_DIR/apksigner" ]; then
-            "$BUILD_TOOLS_DIR/apksigner" verify --verbose "$APK_FILE"
+            "$BUILD_TOOLS_DIR/apksigner" verify --verbose --min-sdk-version 24 "$SIGNED_APK"
           fi
 
-          cp "$APK_FILE" app/build/outputs/apk/release/RepDuels-release.apk
+          cp "$SIGNED_APK" app/build/outputs/apk/release/RepDuels-release.apk
 
-      - name: Upload RepDuels Release APK
+      - name: Upload RepDuels Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: RepDuels-release-apk
           path: apps/android/app/build/outputs/apk/release/RepDuels-release.apk
           retention-days: 30
+
+      - name: Publish Direct APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.1-latest
+          name: RepDuels Native Android Release APK
+          prerelease: false
+          files: apps/android/app/build/outputs/apk/release/RepDuels-release.apk
