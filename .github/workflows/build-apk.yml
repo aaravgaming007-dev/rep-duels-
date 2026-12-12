@@ -26,6 +26,9 @@ jobs:
           distribution: "temurin"
           java-version: "21"
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Install dependencies
         run: npm install
 
@@ -69,11 +72,8 @@ jobs:
       - name: Build & Sign Release APK with Gradle
         working-directory: apps/web/android
         run: |
-          chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
-
-          # Sign the unsigned release APK using keytool + apksigner so Android can install it directly
           KEYSTORE_PATH="$RUNNER_TEMP/repduels-release.keystore"
+          rm -f "$KEYSTORE_PATH"
           if [ -n "${{ secrets.REPDUEL_KEYSTORE_BASE64 }}" ]; then
             echo "${{ secrets.REPDUEL_KEYSTORE_BASE64 }}" | base64 -d > "$KEYSTORE_PATH"
             KS_PASS="${{ secrets.REPDUEL_KEYSTORE_PASS }}"
@@ -89,14 +89,15 @@ jobs:
               -dname "CN=RepDuels, OU=OctaDevs, O=OctaDevs, L=Global, S=Global, C=US"
           fi
 
-          UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
-          SIGNED_APK="app/build/outputs/apk/release/RepDuels-release.apk"
-          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace \
+            -Pandroid.injected.signing.store.file="$KEYSTORE_PATH" \
+            -Pandroid.injected.signing.store.password="$KS_PASS" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASS"
 
-          "$BUILD_TOOLS_DIR/zipalign" -v -p 4 "$UNSIGNED_APK" "app/build/outputs/apk/release/app-release-aligned.apk"
-          "$BUILD_TOOLS_DIR/apksigner" sign --ks "$KEYSTORE_PATH" \
-            --ks-pass "pass:$KS_PASS" --key-pass "pass:$KEY_PASS" --ks-key-alias "$KEY_ALIAS" \
-            --out "$SIGNED_APK" "app/build/outputs/apk/release/app-release-aligned.apk"
+          ls -la app/build/outputs/apk/release/
+          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/RepDuels-release.apk
 
       - name: Upload RepDuels Release APK
         uses: actions/upload-artifact@v4
