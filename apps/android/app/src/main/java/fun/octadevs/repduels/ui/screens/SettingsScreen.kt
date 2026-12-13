@@ -236,7 +236,7 @@ fun SettingsScreen(
                                     text = label,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (active) RepDuelsColors.Espresso else RepDuelsColors.Sandstone
+                                    color = if (active) RepDuelsColors.Espresso else RepDuelsColors.AlabasterMuted
                                 )
                             }
                         }
