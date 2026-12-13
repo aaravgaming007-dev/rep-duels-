@@ -186,6 +186,19 @@ fun CameraDuelScreen(
         }
     }
 
+    val toneGenerator = remember {
+        runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 75) }.getOrNull()
+    }
+    val vibrator = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val vm = context.getSystemService(VibratorManager::class.java)
+            vm?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Vibrator::class.java)
+        }
+    }
+
     // Solo 3-second countdown -> arm detector
     LaunchedEffect(sessionPhase, isOnlineDuel) {
         if (!isOnlineDuel && sessionPhase == CameraSessionPhase.COUNTDOWN) {
@@ -222,19 +235,6 @@ fun CameraDuelScreen(
     }
 
     val analysis by analyzer.latestAnalysis.collectAsState()
-
-    val toneGenerator = remember {
-        runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 75) }.getOrNull()
-    }
-    val vibrator = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val vm = context.getSystemService(VibratorManager::class.java)
-            vm?.defaultVibrator
-        } else {
-            @Suppress("DEPRECATION")
-            context.getSystemService(Vibrator::class.java)
-        }
-    }
 
     DisposableEffect(Unit) {
         onDispose {
