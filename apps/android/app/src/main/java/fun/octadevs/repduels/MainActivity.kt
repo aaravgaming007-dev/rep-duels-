@@ -410,8 +410,7 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
                     onUpdateSettings = { updater -> repository.updateSettings(updater) },
                     onClearPracticeLogs = { repository.clearPracticeLogs() },
                     onLogout = { repository.logout() },
-                    onOpenAuth = { navController.navigate(Routes.AUTH) },
-                    onOpenSettings = { navController.navigate(Routes.SETTINGS) }
+                    onOpenAuth = { navController.navigate(Routes.AUTH) }
                 )
             }
 
