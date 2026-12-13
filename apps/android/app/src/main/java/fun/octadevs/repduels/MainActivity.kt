@@ -100,7 +100,7 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
         WorkoutReminderScheduler.scheduleDaily(
             context = context,
             enabled = settings.remindersEnabled,
-            hour = settings.reminderHour
+            hourOfDay = settings.reminderHour
         )
     }
     val bodyProfile by repository.bodyProfile.collectAsState()
