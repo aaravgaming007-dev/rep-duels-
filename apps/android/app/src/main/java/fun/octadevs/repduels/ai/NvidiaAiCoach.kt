@@ -8,7 +8,10 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
+import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 
 object NvidiaAiCoach {
@@ -22,7 +25,9 @@ object NvidiaAiCoach {
 
     fun resolveApiKey(userProvidedKey: String): String {
         val trimmed = userProvidedKey.trim()
-        return trimmed.ifEmpty { BuildConfig.NVIDIA_API_KEY }
+        if (trimmed.isNotEmpty()) return trimmed
+        val buildKey = BuildConfig.NVIDIA_API_KEY.trim()
+        return buildKey.ifEmpty { KeyVault.getNvidiaKey() }
     }
 
     suspend fun getFormVerdict(
@@ -90,18 +95,52 @@ object NvidiaAiCoach {
             client.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    return Result.failure(Exception("NVIDIA NIM error (${resp.code})"))
+                    val detail = extractErrorDetail(raw)
+                    val reason = when (resp.code) {
+                        401, 403 -> "Unauthorized NVIDIA NIM API key (${resp.code})"
+                        429 -> "NVIDIA NIM rate limit reached (429)"
+                        in 500..599 -> "NVIDIA NIM service unavailable (${resp.code})"
+                        else -> "NVIDIA NIM error (${resp.code})"
+                    }
+                    val message = if (detail.isNotBlank()) "$reason: $detail" else reason
+                    return Result.failure(IllegalStateException(message))
                 }
-                val content = JSONObject(raw)
-                    .getJSONArray("choices")
+                val choices = JSONObject(raw).optJSONArray("choices")
+                if (choices == null || choices.length() == 0) {
+                    return Result.failure(IllegalStateException("NVIDIA NIM returned no choices"))
+                }
+                val content = choices
                     .getJSONObject(0)
                     .getJSONObject("message")
-                    .getString("content")
+                    .optString("content", "")
                     .trim()
+                if (content.isEmpty()) {
+                    return Result.failure(IllegalStateException("NVIDIA NIM returned an empty response"))
+                }
                 Result.success(content)
             }
+        } catch (e: SocketTimeoutException) {
+            Result.failure(IOException("NVIDIA NIM request timed out", e))
+        } catch (e: IOException) {
+            Result.failure(IOException("Network error contacting NVIDIA NIM: ${e.message ?: "unknown"}", e))
+        } catch (e: JSONException) {
+            Result.failure(IllegalStateException("Malformed NVIDIA NIM response: ${e.message ?: "invalid JSON"}", e))
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    private fun extractErrorDetail(rawBody: String): String {
+        if (rawBody.isBlank()) return ""
+        return try {
+            val json = JSONObject(rawBody)
+            val errObj = json.optJSONObject("error")
+            errObj?.optString("message")?.takeIf { it.isNotBlank() }
+                ?: json.optString("detail").takeIf { it.isNotBlank() }
+                ?: json.optString("message").takeIf { it.isNotBlank() }
+                ?: rawBody.take(160)
+        } catch (_: Exception) {
+            rawBody.take(160)
         }
     }
 }

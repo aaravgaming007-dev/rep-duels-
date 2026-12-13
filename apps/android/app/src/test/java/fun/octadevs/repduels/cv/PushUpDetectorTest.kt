@@ -1,7 +1,9 @@
 package `fun`.octadevs.repduels.cv
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
@@ -222,5 +224,74 @@ class PushUpDetectorTest {
             now += 220L
         }
         assertEquals(5, detector.getRepCount())
+    }
+
+    @Test
+    fun `disarmed setup frames count 0 reps`() {
+        val detector = PushUpDetector(PushUpType.NORMAL, Sensitivity.BALANCED)
+        assertTrue(detector.isArmed())
+        detector.disarm()
+        assertFalse(detector.isArmed())
+
+        var now = 1_000L
+        for (i in 1..3) {
+            val (completed, nextTime) = runRepCycle(detector, now, bottomAngle = 95f, topAngle = 165f)
+            assertNull("Disarmed detector must not complete reps", completed)
+            now = nextTime + 200L
+        }
+        assertEquals(0, detector.getRepCount())
+
+        // Arming allows valid reps to count normally
+        detector.arm()
+        assertTrue(detector.isArmed())
+        val (armedCompleted, _) = runRepCycle(detector, now, bottomAngle = 95f, topAngle = 165f)
+        assertNotNull(armedCompleted?.completedRep)
+        assertEquals(1, detector.getRepCount())
+    }
+
+    @Test
+    fun `standing and waving frames in normal pushup count 0 reps`() {
+        val detector = PushUpDetector(PushUpType.NORMAL, Sensitivity.BALANCED)
+        var now = 1_000L
+
+        // Standing upright: shoulder.y = 0.25, hip.y = 0.68 -> |0.25 - 0.68| = 0.43 >= 0.36
+        // Waving hands above shoulders: wrist.y moves between 0.15 and 0.28
+        val waveAngles = listOf(165f, 140f, 110f, 95f, 120f, 150f, 165f)
+        for (cycle in 1..3) {
+            for ((idx, _) in waveAngles.withIndex()) {
+                val wristY = if (idx % 2 == 0) 0.18f else 0.26f
+                val map = mapOf(
+                    PoseIndices.LEFT_SHOULDER to PoseLandmarkPoint(0.42f, 0.25f, 0f, 0.98f),
+                    PoseIndices.LEFT_ELBOW to PoseLandmarkPoint(0.32f, 0.22f, 0f, 0.98f),
+                    PoseIndices.LEFT_WRIST to PoseLandmarkPoint(0.28f, wristY, 0f, 0.98f),
+                    PoseIndices.LEFT_HIP to PoseLandmarkPoint(0.44f, 0.68f, 0f, 0.95f),
+                    PoseIndices.LEFT_ANKLE to PoseLandmarkPoint(0.45f, 0.92f, 0f, 0.95f)
+                )
+                val res = detector.processLandmarkMap(map, now)
+                assertNull(res.completedRep)
+                assertFalse(res.framingValid)
+                assertEquals("Get into push-up position to begin", res.framingIssue)
+                now += 90L
+            }
+        }
+        assertEquals(0, detector.getRepCount())
+    }
+
+    @Test
+    fun `fast jitter below minRepDurationMs does not count as pushup rep`() {
+        val detector = PushUpDetector(PushUpType.NORMAL, Sensitivity.BALANCED)
+        val angles = listOf(165f, 130f, 100f, 95f, 125f, 165f)
+        var now = 1_000L
+        var anyCompleted = false
+        for (a in angles) {
+            val res = detector.processLandmarks(
+                buildFrame(elbowAngleDeg = a),
+                nowMs = now
+            )
+            if (res.completedRep != null) anyCompleted = true
+            now += 40L // total cycle ~200ms < 360ms
+        }
+        assertFalse(anyCompleted)
+        assertEquals(0, detector.getRepCount())
     }
 }

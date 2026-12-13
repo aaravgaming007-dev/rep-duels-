@@ -45,6 +45,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Cameraswitch
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -96,6 +97,12 @@ import `fun`.octadevs.repduels.ui.theme.PillShape
 import `fun`.octadevs.repduels.ui.theme.RepDuelsColors
 import kotlinx.coroutines.delay
 import java.util.concurrent.Executors
+
+private enum class CameraSessionPhase {
+    SETUP,
+    COUNTDOWN,
+    ACTIVE
+}
 
 @Composable
 fun CameraDuelScreen(
@@ -149,17 +156,59 @@ fun CameraDuelScreen(
     var lastCelebratedRep by remember { mutableIntStateOf(0) }
     var repPopTrigger by remember { mutableStateOf(false) }
     var aiCoachTip by remember { mutableStateOf<String?>(null) }
+    var sessionPhase by remember(isOnlineDuel) {
+        mutableStateOf(if (isOnlineDuel) CameraSessionPhase.ACTIVE else CameraSessionPhase.SETUP)
+    }
+    var countdownText by remember { mutableStateOf("3") }
 
     val detector = remember {
         PushUpDetector(
             pushupType = activeType,
             sensitivity = settings.sensitivity,
             exerciseType = activeExercise
-        )
+        ).apply {
+            disarm()
+        }
     }
     LaunchedEffect(activeExercise, settings.sensitivity) {
         detector.setExerciseType(activeExercise)
         detector.setSensitivity(settings.sensitivity)
+    }
+
+    // Online 1v1: arm detector ONLY when activeMatch.status == "ACTIVE"
+    LaunchedEffect(isOnlineDuel, activeMatch?.status) {
+        if (isOnlineDuel) {
+            if (activeMatch?.status.equals("ACTIVE", ignoreCase = true)) {
+                detector.arm()
+            } else {
+                detector.disarm()
+            }
+        }
+    }
+
+    // Solo 3-second countdown -> arm detector
+    LaunchedEffect(sessionPhase, isOnlineDuel) {
+        if (!isOnlineDuel && sessionPhase == CameraSessionPhase.COUNTDOWN) {
+            detector.disarm()
+            for (step in listOf("3", "2", "1")) {
+                countdownText = step
+                if (settings.soundEnabled) {
+                    runCatching { toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP, 90) }
+                }
+                delay(850L)
+            }
+            countdownText = "GO!"
+            if (settings.soundEnabled) {
+                runCatching { toneGenerator?.startTone(ToneGenerator.TONE_PROP_ACK, 150) }
+            }
+            delay(450L)
+            detector.reset()
+            detector.arm()
+            lastCelebratedRep = 0
+            elapsedSeconds = 0
+            remainingSeconds = durationSeconds
+            sessionPhase = CameraSessionPhase.ACTIVE
+        }
     }
 
     val analyzer = remember {
@@ -240,9 +289,9 @@ fun CameraDuelScreen(
         }
     }
 
-    // Solo timer countdown
-    LaunchedEffect(isOnlineDuel, hasCameraPermission) {
-        if (!isOnlineDuel && hasCameraPermission) {
+    // Solo timer countdown (runs only when ACTIVE)
+    LaunchedEffect(isOnlineDuel, hasCameraPermission, sessionPhase) {
+        if (!isOnlineDuel && hasCameraPermission && sessionPhase == CameraSessionPhase.ACTIVE) {
             while (remainingSeconds > 0) {
                 delay(1000L)
                 remainingSeconds--
@@ -458,7 +507,7 @@ fun CameraDuelScreen(
             }
         }
 
-        // Large Center Rep Counter + Animated Progress Ring + Live Form Feedback
+        // Large Center Rep Counter / Setup / Countdown
         val repScale by animateFloatAsState(
             targetValue = if (repPopTrigger) 1.24f else 1f,
             animationSpec = spring(
@@ -473,99 +522,162 @@ fun CameraDuelScreen(
             label = "depth_arc"
         )
 
+        val showOnlineCountdown = isOnlineDuel && activeMatch?.status.equals("COUNTDOWN", ignoreCase = true)
+
         Column(
             modifier = Modifier
                 .align(Alignment.Center)
                 .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(172.dp)
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val strokeW = 6.dp.toPx()
-                    drawArc(
-                        color = RepDuelsColors.EspressoBorder.copy(alpha = 0.6f),
-                        startAngle = 0f,
-                        sweepAngle = 360f,
-                        useCenter = false,
-                        style = Stroke(width = strokeW, cap = StrokeCap.Round),
-                        topLeft = Offset(strokeW, strokeW),
-                        size = Size(size.width - strokeW * 2, size.height - strokeW * 2)
-                    )
-                    drawArc(
-                        color = if (repPopTrigger) RepDuelsColors.Success else RepDuelsColors.PrimaryVermilion,
-                        startAngle = -90f,
-                        sweepAngle = depthProgress * 360f,
-                        useCenter = false,
-                        style = Stroke(width = strokeW, cap = StrokeCap.Round),
-                        topLeft = Offset(strokeW, strokeW),
-                        size = Size(size.width - strokeW * 2, size.height - strokeW * 2)
+            if (!isOnlineDuel && sessionPhase == CameraSessionPhase.SETUP) {
+                GalleryBadge(
+                    text = "SETUP · DETECTOR DISARMED",
+                    accentColor = RepDuelsColors.Ochre,
+                    dotColor = RepDuelsColors.Ochre
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "POSITION YOUR PHONE",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = RepDuelsColors.Alabaster,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Frame your full body or upper torso. Reps will only count after the 3s countdown.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = RepDuelsColors.AlabasterMuted,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(20.dp))
+                Button(
+                    onClick = { sessionPhase = CameraSessionPhase.COUNTDOWN },
+                    shape = PillShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = RepDuelsColors.PrimaryVermilion),
+                    modifier = Modifier.height(54.dp)
+                ) {
+                    Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("START SET (3S COUNTDOWN)", style = MaterialTheme.typography.labelLarge)
+                }
+            } else if ((!isOnlineDuel && sessionPhase == CameraSessionPhase.COUNTDOWN) || showOnlineCountdown) {
+                val displayCountdown = if (showOnlineCountdown) {
+                    (activeMatch?.countdownRemaining ?: 3).coerceAtLeast(1).toString()
+                } else {
+                    countdownText
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(164.dp)
+                        .clip(CircleShape)
+                        .background(RepDuelsColors.Espresso.copy(alpha = 0.82f))
+                        .border(2.dp, RepDuelsColors.PrimaryVermilion, CircleShape)
+                ) {
+                    Text(
+                        text = displayCountdown,
+                        style = MaterialTheme.typography.displayLarge.copy(
+                            fontSize = if (displayCountdown == "GO!") 52.sp else 76.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = if (displayCountdown == "GO!") RepDuelsColors.Success else RepDuelsColors.PrimaryVermilion
                     )
                 }
-                Text(
-                    text = "$repCount",
-                    style = MaterialTheme.typography.displayLarge.copy(
-                        fontSize = 78.sp,
-                        lineHeight = 80.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = RepDuelsColors.Alabaster.copy(alpha = 0.95f),
-                    modifier = Modifier.scale(repScale)
+                Spacer(modifier = Modifier.height(12.dp))
+                GalleryBadge(
+                    text = "GET INTO POSITION",
+                    accentColor = RepDuelsColors.Alabaster
                 )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Box(
-                modifier = Modifier
-                    .clip(PillShape)
-                    .background(RepDuelsColors.Espresso.copy(alpha = 0.78f))
-                    .border(1.dp, RepDuelsColors.EspressoBorder, PillShape)
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
-            ) {
-                Text(
-                    text = "${activeExercise.shortName} · ${elbowAngle}° · FORM ${alignmentPct}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = RepDuelsColors.Ochre
-                )
-            }
-
-            AnimatedVisibility(
-                visible = !aiCoachTip.isNullOrBlank(),
-                enter = fadeIn() + slideInVertically { it / 2 },
-                exit = fadeOut()
-            ) {
+            } else {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(172.dp)
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val strokeW = 6.dp.toPx()
+                        drawArc(
+                            color = RepDuelsColors.EspressoBorder.copy(alpha = 0.6f),
+                            startAngle = 0f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            style = Stroke(width = strokeW, cap = StrokeCap.Round),
+                            topLeft = Offset(strokeW, strokeW),
+                            size = Size(size.width - strokeW * 2, size.height - strokeW * 2)
+                        )
+                        drawArc(
+                            color = if (repPopTrigger) RepDuelsColors.Success else RepDuelsColors.PrimaryVermilion,
+                            startAngle = -90f,
+                            sweepAngle = depthProgress * 360f,
+                            useCenter = false,
+                            style = Stroke(width = strokeW, cap = StrokeCap.Round),
+                            topLeft = Offset(strokeW, strokeW),
+                            size = Size(size.width - strokeW * 2, size.height - strokeW * 2)
+                        )
+                    }
+                    Text(
+                        text = "$repCount",
+                        style = MaterialTheme.typography.displayLarge.copy(
+                            fontSize = 78.sp,
+                            lineHeight = 80.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = RepDuelsColors.Alabaster.copy(alpha = 0.95f),
+                        modifier = Modifier.scale(repScale)
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
                 Box(
                     modifier = Modifier
-                        .padding(top = 10.dp)
                         .clip(PillShape)
-                        .background(RepDuelsColors.EspressoSurface.copy(alpha = 0.92f))
-                        .border(1.dp, RepDuelsColors.Success, PillShape)
+                        .background(RepDuelsColors.Espresso.copy(alpha = 0.78f))
+                        .border(1.dp, RepDuelsColors.EspressoBorder, PillShape)
                         .padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = "AI COACH: ${aiCoachTip.orEmpty()}",
+                        text = "${activeExercise.shortName} · ${elbowAngle}° · FORM ${alignmentPct}%",
                         style = MaterialTheme.typography.labelSmall,
-                        color = RepDuelsColors.Alabaster,
-                        textAlign = TextAlign.Center
+                        color = RepDuelsColors.Ochre
                     )
                 }
-            }
 
-            if (!framingIssue.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(PillShape)
-                        .background(RepDuelsColors.PrimaryVermilion.copy(alpha = 0.88f))
-                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                AnimatedVisibility(
+                    visible = !aiCoachTip.isNullOrBlank(),
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut()
                 ) {
-                    Text(
-                        text = framingIssue,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = RepDuelsColors.Alabaster,
-                        textAlign = TextAlign.Center
-                    )
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 10.dp)
+                            .clip(PillShape)
+                            .background(RepDuelsColors.EspressoSurface.copy(alpha = 0.92f))
+                            .border(1.dp, RepDuelsColors.Success, PillShape)
+                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "AI COACH: ${aiCoachTip.orEmpty()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = RepDuelsColors.Alabaster,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+
+                if (!framingIssue.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(PillShape)
+                            .background(RepDuelsColors.PrimaryVermilion.copy(alpha = 0.88f))
+                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = framingIssue,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = RepDuelsColors.Alabaster,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             }
         }
@@ -612,25 +724,39 @@ fun CameraDuelScreen(
                     )
                 }
 
-                Button(
-                    onClick = {
-                        val avgAlign = if (alignmentSamples > 0) alignmentSum / alignmentSamples else 0.85f
-                        onFinishSoloExercise(
-                            activeExercise,
-                            detector.getRepCount(),
-                            elapsedSeconds.coerceAtLeast(1),
-                            avgAlign
-                        )
-                    },
-                    shape = PillShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = RepDuelsColors.Success),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp)
-                ) {
-                    Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("FINISH & SAVE", style = MaterialTheme.typography.labelLarge)
+                if (sessionPhase == CameraSessionPhase.SETUP) {
+                    OutlinedButton(
+                        onClick = onCancelExit,
+                        shape = PillShape,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                    ) {
+                        Icon(Icons.Outlined.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("CANCEL", style = MaterialTheme.typography.labelLarge)
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            val avgAlign = if (alignmentSamples > 0) alignmentSum / alignmentSamples else 0.85f
+                            onFinishSoloExercise(
+                                activeExercise,
+                                detector.getRepCount(),
+                                elapsedSeconds.coerceAtLeast(1),
+                                avgAlign
+                            )
+                        },
+                        shape = PillShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = RepDuelsColors.Success),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                    ) {
+                        Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("FINISH & SAVE", style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             } else {
                 val match = activeMatch

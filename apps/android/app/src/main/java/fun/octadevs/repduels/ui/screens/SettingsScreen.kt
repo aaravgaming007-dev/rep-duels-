@@ -185,7 +185,7 @@ fun SettingsScreen(
                 HorizontalDivider(color = RepDuelsColors.EspressoBorder)
                 ToggleRow(
                     title = "NVIDIA AI Form Coach",
-                    subtitle = "Live & post-set biomechanical feedback via NIM",
+                    subtitle = "Built-in encrypted NIM key enabled out of the box",
                     checked = settings.aiCoachEnabled,
                     onCheckedChange = { enabled ->
                         onUpdateSettings { it.copy(aiCoachEnabled = enabled) }
@@ -194,7 +194,7 @@ fun SettingsScreen(
                 OutlinedTextField(
                     value = nvidiaKeyInput,
                     onValueChange = { nvidiaKeyInput = it },
-                    label = { Text("NVIDIA NIM API Key (nvapi-...)") },
+                    label = { Text("Custom NVIDIA NIM Key Override (optional)") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -214,7 +214,7 @@ fun SettingsScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = RepDuelsColors.EspressoElevated),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("SAVE AI COACH KEY", style = MaterialTheme.typography.labelSmall)
+                    Text("SAVE CUSTOM KEY", style = MaterialTheme.typography.labelSmall)
                 }
             }
         }

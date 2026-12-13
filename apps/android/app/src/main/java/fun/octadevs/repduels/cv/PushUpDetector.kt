@@ -138,7 +138,8 @@ private data class SensitivityThresholds(
     val bottomAngle: Float,
     val ascendingAngle: Float,
     val minRom: Float,
-    val minRepIntervalMs: Long
+    val minRepIntervalMs: Long,
+    val minRepDurationMs: Long
 )
 
 class PushUpDetector(
@@ -155,6 +156,7 @@ class PushUpDetector(
     var sensitivity: Sensitivity = sensitivity
         private set
 
+    private var armed: Boolean = true
     private var state: PushUpState = PushUpState.UP_POSITION
     private var smoothedAngle: Float = 170f
     private var repCount: Int = 0
@@ -179,6 +181,16 @@ class PushUpDetector(
     fun setSensitivity(sensitivity: Sensitivity) {
         this.sensitivity = sensitivity
     }
+
+    fun arm() {
+        armed = true
+    }
+
+    fun disarm() {
+        armed = false
+    }
+
+    fun isArmed(): Boolean = armed
 
     fun getRepCount(): Int = repCount
 
@@ -207,7 +219,8 @@ class PushUpDetector(
                 bottomAngle = 98f,
                 ascendingAngle = 114f,
                 minRom = 44f,
-                minRepIntervalMs = 340L
+                minRepIntervalMs = 340L,
+                minRepDurationMs = 360L
             )
             Sensitivity.BALANCED -> SensitivityThresholds(
                 alpha = 0.55f,
@@ -216,7 +229,8 @@ class PushUpDetector(
                 bottomAngle = 112f,
                 ascendingAngle = 122f,
                 minRom = 32f,
-                minRepIntervalMs = 260L
+                minRepIntervalMs = 260L,
+                minRepDurationMs = 360L
             )
             Sensitivity.RELAXED -> SensitivityThresholds(
                 alpha = 0.60f,
@@ -225,12 +239,13 @@ class PushUpDetector(
                 bottomAngle = 122f,
                 ascendingAngle = 126f,
                 minRom = 24f,
-                minRepIntervalMs = 220L
+                minRepIntervalMs = 220L,
+                minRepDurationMs = 360L
             )
         }
         return when (exerciseType) {
             ExerciseType.JUMPING_JACKS, ExerciseType.HIGH_KNEES ->
-                base.copy(alpha = 0.65f, minRepIntervalMs = 180L, minRom = 28f)
+                base.copy(alpha = 0.65f, minRepIntervalMs = 180L, minRepDurationMs = 180L, minRom = 28f)
             else -> base
         }
     }
@@ -263,6 +278,22 @@ class PushUpDetector(
         landmarks: Map<Int, PoseLandmarkPoint>,
         nowMs: Long = System.currentTimeMillis()
     ): FrameAnalysis {
+        if (!armed) {
+            return FrameAnalysis(
+                state = state,
+                elbowAngle = smoothedAngle.roundToInt(),
+                alignmentScore = 0f,
+                confidence = 0f,
+                framingValid = false,
+                framingIssue = "Setup mode — get ready",
+                repCount = repCount,
+                pushupType = pushupType,
+                exerciseType = exerciseType,
+                completedRep = null,
+                poseLocked = false,
+                landmarks = landmarks
+            )
+        }
         return when (exerciseType) {
             ExerciseType.NORMAL_PUSHUP, ExerciseType.KNEE_PUSHUP ->
                 processPushUp(landmarks, nowMs)
@@ -308,6 +339,13 @@ class PushUpDetector(
 
         if (shoulder == null || elbow == null || wrist == null || upperConfidence < 0.30f) {
             return unframedResult(upperConfidence, "Position shoulders, elbows & wrists inside frame", landmarks)
+        }
+
+        val hipVisible = hip != null && hip.visibility >= 0.30f && inFrame(hip)
+        val plankOrientationOk = if (hipVisible && hip != null) abs(shoulder.y - hip.y) < 0.36f else true
+        val handsBelowShoulders = wrist.y > shoulder.y + 0.02f
+        if (!plankOrientationOk || !handsBelowShoulders) {
+            return unframedResult(upperConfidence, "Get into push-up position to begin", landmarks)
         }
 
         val rawAngle = calculateAngle(shoulder, elbow, wrist)
@@ -508,10 +546,11 @@ class PushUpDetector(
 
                 if (angle >= cfg.topAngle) {
                     val sinceLast = if (lastRepTimestamp == 0L) Long.MAX_VALUE else (nowMs - lastRepTimestamp)
-                    val durationMs = max(180L, nowMs - repStartTimestamp)
+                    val rawDurationMs = nowMs - repStartTimestamp
+                    val durationMs = max(cfg.minRepDurationMs, rawDurationMs)
                     val rom = maxAngleInRep - minAngleInRep
 
-                    if (sinceLast >= cfg.minRepIntervalMs && rom >= cfg.minRom) {
+                    if (sinceLast >= cfg.minRepIntervalMs && rawDurationMs >= cfg.minRepDurationMs && rom >= cfg.minRom) {
                         state = PushUpState.REP_COMPLETED
                         stateSequence.add(PushUpState.REP_COMPLETED)
                         repCount += 1

@@ -3,9 +3,11 @@ package `fun`.octadevs.repduels.ui.screens
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -19,7 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -79,7 +81,10 @@ fun SplashScreen(
         launch {
             logoScale.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing)
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessLow
+                )
             )
         }
         launch {
@@ -135,17 +140,10 @@ fun SplashScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .size(136.dp)
+                    .width(220.dp)
+                    .height(96.dp)
                     .scale(logoScale.value)
-                    .alpha(logoAlpha.value)
-                    .clip(CircleShape)
-                    .background(RepDuelsColors.EspressoSurface)
-                    .border(
-                        width = 1.5.dp,
-                        color = RepDuelsColors.PrimaryVermilion.copy(alpha = 0.7f * glowPulse + 0.2f),
-                        shape = CircleShape
-                    )
-                    .padding(14.dp),
+                    .alpha(logoAlpha.value),
                 contentAlignment = Alignment.Center
             ) {
                 Image(

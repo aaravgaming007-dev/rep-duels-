@@ -8,6 +8,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -34,20 +36,24 @@ import `fun`.octadevs.repduels.data.OnlineMatchSummary
 import `fun`.octadevs.repduels.data.RepDuelsRepository
 import `fun`.octadevs.repduels.ui.components.FloatingNavDock
 import `fun`.octadevs.repduels.ui.components.NavTab
-import `fun`.octadevs.repduels.ui.screens.ArenaDashboardScreen
 import `fun`.octadevs.repduels.ui.screens.AuthScreen
 import `fun`.octadevs.repduels.ui.screens.CameraDuelScreen
+import `fun`.octadevs.repduels.ui.screens.DuelsScreen
+import `fun`.octadevs.repduels.ui.screens.HomeScreen
 import `fun`.octadevs.repduels.ui.screens.LeaderboardScreen
 import `fun`.octadevs.repduels.ui.screens.ResultsScreen
 import `fun`.octadevs.repduels.ui.screens.SessionResultData
 import `fun`.octadevs.repduels.ui.screens.SettingsScreen
 import `fun`.octadevs.repduels.ui.screens.SplashScreen
+import `fun`.octadevs.repduels.ui.screens.WorkoutsScreen
 import `fun`.octadevs.repduels.ui.theme.RepDuelsColors
 import `fun`.octadevs.repduels.ui.theme.RepDuelsTheme
 
 private object Routes {
     const val SPLASH = "splash"
-    const val ARENA = "arena"
+    const val HOME = "home"
+    const val WORKOUTS = "workouts"
+    const val DUELS = "duels"
     const val CAMERA = "camera/{type}/{duration}"
     const val DUEL = "duel"
     const val RESULTS = "results"
@@ -55,7 +61,6 @@ private object Routes {
     const val SETTINGS = "settings"
     const val AUTH = "auth"
 
-    fun camera(type: PushUpType, durationSeconds: Int) = "camera/${type.name}/$durationSeconds"
     fun cameraExercise(type: ExerciseType, durationSeconds: Int) = "camera/${type.name}/$durationSeconds"
 }
 
@@ -90,7 +95,6 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
     val activeMatch by repository.activeMatch.collectAsState()
     val duelError by repository.duelError.collectAsState()
 
-    var isOnlineMode by remember { mutableStateOf(false) }
     var selectedPushUpType by remember { mutableStateOf(settings.preferredPushUpType) }
     var selectedExerciseType by remember { mutableStateOf(settings.preferredExerciseType) }
     var selectedDurationSeconds by remember { mutableIntStateOf(settings.preferredDurationSeconds) }
@@ -123,72 +127,102 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
         }
     }
 
-    val showDock = currentRoute == Routes.ARENA ||
+    val showDock = currentRoute == Routes.HOME ||
+        currentRoute == Routes.WORKOUTS ||
+        currentRoute == Routes.DUELS ||
         currentRoute == Routes.BOARD ||
         currentRoute == Routes.SETTINGS
 
     val selectedTab = when (currentRoute) {
+        Routes.WORKOUTS -> NavTab.WORKOUTS
+        Routes.DUELS -> NavTab.DUELS
         Routes.BOARD -> NavTab.BOARD
         Routes.SETTINGS -> NavTab.SETTINGS
-        else -> NavTab.ARENA
+        else -> NavTab.HOME
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
         NavHost(
             navController = navController,
             startDestination = Routes.SPLASH,
-            enterTransition = { fadeIn(animationSpec = tween(220)) },
-            exitTransition = { fadeOut(animationSpec = tween(180)) },
+            enterTransition = {
+                fadeIn(animationSpec = tween(240)) + slideInHorizontally(animationSpec = tween(240)) { it / 14 }
+            },
+            exitTransition = {
+                fadeOut(animationSpec = tween(180)) + slideOutHorizontally(animationSpec = tween(180)) { -it / 14 }
+            },
+            popEnterTransition = {
+                fadeIn(animationSpec = tween(240)) + slideInHorizontally(animationSpec = tween(240)) { -it / 14 }
+            },
+            popExitTransition = {
+                fadeOut(animationSpec = tween(180)) + slideOutHorizontally(animationSpec = tween(180)) { it / 14 }
+            },
             modifier = Modifier.fillMaxSize()
         ) {
             composable(Routes.SPLASH) {
                 SplashScreen(
                     onFinished = {
-                        navController.navigate(Routes.ARENA) {
+                        navController.navigate(Routes.HOME) {
                             popUpTo(Routes.SPLASH) { inclusive = true }
                         }
                     }
                 )
             }
 
-            composable(Routes.ARENA) {
-                ArenaDashboardScreen(
-                    isOnlineMode = isOnlineMode,
-                    onToggleMode = { isOnlineMode = it },
-                    selectedPushUpType = selectedPushUpType,
-                    onSelectPushUpType = {
-                        selectedPushUpType = it
-                        selectedExerciseType = ExerciseType.fromPushUpType(it)
-                    },
-                    selectedExerciseType = selectedExerciseType,
-                    onSelectExerciseType = {
-                        selectedExerciseType = it
-                        selectedPushUpType = it.toPushUpType()
-                    },
-                    selectedDurationSeconds = selectedDurationSeconds,
-                    onSelectDuration = { selectedDurationSeconds = it },
+            composable(Routes.HOME) {
+                HomeScreen(
+                    currentUser = currentUser,
                     practiceStats = practiceStats,
                     practiceLogs = practiceLogs,
                     recentOnlineMatches = recentOnlineMatches,
+                    onOpenWorkouts = {
+                        navController.navigate(Routes.WORKOUTS) {
+                            popUpTo(Routes.HOME)
+                            launchSingleTop = true
+                        }
+                    },
+                    onOpenDuels = {
+                        navController.navigate(Routes.DUELS) {
+                            popUpTo(Routes.HOME)
+                            launchSingleTop = true
+                        }
+                    },
+                    onStartExercise = { exercise ->
+                        selectedExerciseType = exercise
+                        selectedPushUpType = exercise.toPushUpType()
+                        navController.navigate(Routes.cameraExercise(exercise, selectedDurationSeconds))
+                    },
+                    onOpenAuth = { navController.navigate(Routes.AUTH) }
+                )
+            }
+
+            composable(Routes.WORKOUTS) {
+                WorkoutsScreen(
+                    selectedDurationSeconds = selectedDurationSeconds,
+                    onSelectDuration = { selectedDurationSeconds = it },
+                    practiceStats = practiceStats,
+                    onStartExercise = { exercise, duration ->
+                        selectedExerciseType = exercise
+                        selectedPushUpType = exercise.toPushUpType()
+                        navController.navigate(Routes.cameraExercise(exercise, duration))
+                    }
+                )
+            }
+
+            composable(Routes.DUELS) {
+                DuelsScreen(
                     currentUser = currentUser,
+                    selectedDurationSeconds = selectedDurationSeconds,
+                    onSelectDuration = { selectedDurationSeconds = it },
                     duelConnectionState = duelConnectionState,
                     duelError = duelError,
-                    onStartPractice = { type, duration ->
-                        navController.navigate(Routes.camera(type, duration))
-                    },
-                    onStartExercisePractice = { ex, duration ->
-                        navController.navigate(Routes.cameraExercise(ex, duration))
-                    },
+                    recentOnlineMatches = recentOnlineMatches,
                     onStartOnlineQueue = { duration ->
                         repository.connectSocket()
                         repository.joinQueue(duration)
                     },
-                    onCancelOnlineQueue = {
-                        repository.leaveQueue()
-                    },
-                    onOpenAuth = {
-                        navController.navigate(Routes.AUTH)
-                    }
+                    onCancelOnlineQueue = { repository.leaveQueue() },
+                    onOpenAuth = { navController.navigate(Routes.AUTH) }
                 )
             }
 
@@ -231,7 +265,7 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
                             avgAlignment = avgAlignment
                         )
                         navController.navigate(Routes.RESULTS) {
-                            popUpTo(Routes.ARENA)
+                            popUpTo(Routes.HOME)
                         }
                     },
                     onFinishSoloExercise = { finishedExercise, reps, elapsed, avgAlignment ->
@@ -251,7 +285,7 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
                             avgAlignment = avgAlignment
                         )
                         navController.navigate(Routes.RESULTS) {
-                            popUpTo(Routes.ARENA)
+                            popUpTo(Routes.HOME)
                         }
                     },
                     onOnlineReady = { _, _ -> },
@@ -283,16 +317,16 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
                     },
                     onOnlineForfeit = { matchId ->
                         repository.forfeitMatch(matchId)
-                        navController.popBackStack(Routes.ARENA, inclusive = false)
+                        navController.popBackStack(Routes.HOME, inclusive = false)
                     },
                     onOnlineFinished = { resultData ->
                         lastSessionResult = resultData
                         navController.navigate(Routes.RESULTS) {
-                            popUpTo(Routes.ARENA)
+                            popUpTo(Routes.HOME)
                         }
                     },
                     onCancelExit = {
-                        navController.popBackStack(Routes.ARENA, inclusive = false)
+                        navController.popBackStack(Routes.HOME, inclusive = false)
                     }
                 )
             }
@@ -310,18 +344,18 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
                     aiCoachEnabled = settings.aiCoachEnabled,
                     nvidiaApiKey = settings.nvidiaApiKey,
                     onDoneToArena = {
-                        navController.navigate(Routes.ARENA) {
-                            popUpTo(Routes.ARENA) { inclusive = true }
+                        navController.navigate(Routes.HOME) {
+                            popUpTo(Routes.HOME) { inclusive = true }
                         }
                     },
                     onTrainAgain = {
                         navController.navigate(Routes.cameraExercise(result.exerciseType, selectedDurationSeconds)) {
-                            popUpTo(Routes.ARENA)
+                            popUpTo(Routes.HOME)
                         }
                     },
                     onViewLeaderboard = {
                         navController.navigate(Routes.BOARD) {
-                            popUpTo(Routes.ARENA)
+                            popUpTo(Routes.HOME)
                         }
                     }
                 )
@@ -362,24 +396,24 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
                 selectedTab = selectedTab,
                 onSelectTab = { tab ->
                     when (tab) {
-                        NavTab.ARENA -> navController.navigate(Routes.ARENA) {
-                            popUpTo(Routes.ARENA) { inclusive = true }
+                        NavTab.HOME -> navController.navigate(Routes.HOME) {
+                            popUpTo(Routes.HOME) { inclusive = true }
                             launchSingleTop = true
                         }
-                        NavTab.NORMAL -> {
-                            selectedPushUpType = PushUpType.NORMAL
-                            navController.navigate(Routes.camera(PushUpType.NORMAL, selectedDurationSeconds))
+                        NavTab.WORKOUTS -> navController.navigate(Routes.WORKOUTS) {
+                            popUpTo(Routes.HOME)
+                            launchSingleTop = true
                         }
-                        NavTab.KNEE -> {
-                            selectedPushUpType = PushUpType.KNEE
-                            navController.navigate(Routes.camera(PushUpType.KNEE, selectedDurationSeconds))
+                        NavTab.DUELS -> navController.navigate(Routes.DUELS) {
+                            popUpTo(Routes.HOME)
+                            launchSingleTop = true
                         }
                         NavTab.BOARD -> navController.navigate(Routes.BOARD) {
-                            popUpTo(Routes.ARENA)
+                            popUpTo(Routes.HOME)
                             launchSingleTop = true
                         }
                         NavTab.SETTINGS -> navController.navigate(Routes.SETTINGS) {
-                            popUpTo(Routes.ARENA)
+                            popUpTo(Routes.HOME)
                             launchSingleTop = true
                         }
                     }

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-release-apk:
@@ -88,9 +88,11 @@ jobs:
           fi
 
           BUILD_TOOLS_DIR=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)
-          if [ -n "$BUILD_TOOLS_DIR" ] && [ -x "$BUILD_TOOLS_DIR/apksigner" ]; then
-            "$BUILD_TOOLS_DIR/apksigner" verify --verbose --min-sdk-version 24 "$SIGNED_APK"
+          if [ -z "$BUILD_TOOLS_DIR" ] || [ ! -x "$BUILD_TOOLS_DIR/apksigner" ]; then
+            echo "apksigner not found under $ANDROID_HOME/build-tools!"
+            exit 1
           fi
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose --min-sdk-version 24 "$SIGNED_APK"
 
           cp "$SIGNED_APK" app/build/outputs/apk/release/RepDuels-release.apk
 
@@ -100,11 +102,3 @@ jobs:
           name: RepDuels-release-apk
           path: apps/android/app/build/outputs/apk/release/RepDuels-release.apk
           retention-days: 30
-
-      - name: Publish Direct APK to GitHub Releases
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v1.0.1-latest
-          name: RepDuels Native Android Release APK
-          prerelease: false
-          files: apps/android/app/build/outputs/apk/release/RepDuels-release.apk
