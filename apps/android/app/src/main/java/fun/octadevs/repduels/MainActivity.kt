@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -34,6 +35,7 @@ import `fun`.octadevs.repduels.cv.PushUpType
 import `fun`.octadevs.repduels.data.DuelConnectionState
 import `fun`.octadevs.repduels.data.OnlineMatchSummary
 import `fun`.octadevs.repduels.data.RepDuelsRepository
+import `fun`.octadevs.repduels.notifications.WorkoutReminderScheduler
 import `fun`.octadevs.repduels.ui.components.BodyProfileDialog
 import `fun`.octadevs.repduels.ui.components.FloatingNavDock
 import `fun`.octadevs.repduels.ui.components.NavTab
@@ -93,6 +95,14 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
     val currentRoute = backStackEntry?.destination?.route
 
     val settings by repository.settings.collectAsState()
+    val context = LocalContext.current
+    LaunchedEffect(settings.remindersEnabled, settings.reminderHour) {
+        WorkoutReminderScheduler.scheduleDaily(
+            context = context,
+            enabled = settings.remindersEnabled,
+            hour = settings.reminderHour
+        )
+    }
     val bodyProfile by repository.bodyProfile.collectAsState()
     val weightLogs by repository.weightLogs.collectAsState()
     val savedDietPlan by repository.dietPlan.collectAsState()

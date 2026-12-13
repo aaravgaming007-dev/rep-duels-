@@ -99,7 +99,9 @@ data class AppSettings(
     val preferredExerciseType: ExerciseType = ExerciseType.NORMAL_PUSHUP,
     val serverUrl: String = DEFAULT_SERVER_URL,
     val aiCoachEnabled: Boolean = true,
-    val nvidiaApiKey: String = ""
+    val nvidiaApiKey: String = "",
+    val remindersEnabled: Boolean = true,
+    val reminderHour: Int = 18
 ) {
     companion object {
         const val DEFAULT_SERVER_URL = "https://api.repduels.octadevs.fun"
@@ -363,6 +365,8 @@ class RepDuelsRepository(context: Context) {
             .putString(KEY_SERVER_URL, updated.serverUrl.trim().trimEnd('/'))
             .putBoolean(KEY_AI_COACH, updated.aiCoachEnabled)
             .putString(KEY_NVIDIA_KEY, updated.nvidiaApiKey.trim())
+            .putBoolean(KEY_REMINDERS_ENABLED, updated.remindersEnabled)
+            .putInt(KEY_REMINDER_HOUR, updated.reminderHour.coerceIn(0, 23))
             .apply()
     }
 
@@ -894,7 +898,9 @@ class RepDuelsRepository(context: Context) {
             preferredExerciseType = runCatching { ExerciseType.valueOf(exName ?: "") }.getOrDefault(ExerciseType.NORMAL_PUSHUP),
             serverUrl = AppSettings.DEFAULT_SERVER_URL,
             aiCoachEnabled = prefs.getBoolean(KEY_AI_COACH, true),
-            nvidiaApiKey = prefs.getString(KEY_NVIDIA_KEY, "") ?: ""
+            nvidiaApiKey = prefs.getString(KEY_NVIDIA_KEY, "") ?: "",
+            remindersEnabled = prefs.getBoolean(KEY_REMINDERS_ENABLED, true),
+            reminderHour = prefs.getInt(KEY_REMINDER_HOUR, 18).coerceIn(0, 23)
         )
     }
 
@@ -981,6 +987,11 @@ class RepDuelsRepository(context: Context) {
         return streak
     }
 
+    fun hasTrainedToday(): Boolean {
+        val today = dayKey(System.currentTimeMillis())
+        return _practiceLogs.value.any { dayKey(it.timestampMs) == today }
+    }
+
     private fun dayKey(ts: Long): Long {
         val cal = Calendar.getInstance().apply {
             timeInMillis = ts
@@ -1011,6 +1022,8 @@ class RepDuelsRepository(context: Context) {
         private const val KEY_SERVER_URL = "server_url"
         private const val KEY_AI_COACH = "ai_coach_enabled"
         private const val KEY_NVIDIA_KEY = "nvidia_api_key"
+        private const val KEY_REMINDERS_ENABLED = "reminders_enabled"
+        private const val KEY_REMINDER_HOUR = "reminder_hour"
         private const val KEY_AUTH_TOKEN = "auth_token"
         private const val KEY_USER_JSON = "user_json"
         private const val KEY_PRACTICE_LOGS = "practice_logs"

@@ -1,5 +1,10 @@
 package `fun`.octadevs.repduels.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,11 +50,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import `fun`.octadevs.repduels.R
 import `fun`.octadevs.repduels.cv.Sensitivity
 import `fun`.octadevs.repduels.data.AppSettings
@@ -181,6 +188,60 @@ fun SettingsScreen(
                         onUpdateSettings { it.copy(hapticsEnabled = enabled) }
                     }
                 )
+                HorizontalDivider(color = RepDuelsColors.EspressoBorder)
+                val context = LocalContext.current
+                val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) { granted ->
+                    onUpdateSettings { it.copy(remindersEnabled = granted) }
+                }
+                ToggleRow(
+                    title = "Gentle Workout Reminders",
+                    subtitle = "1 quiet nudge/day, skipped automatically if you trained today",
+                    checked = settings.remindersEnabled,
+                    onCheckedChange = { enabled ->
+                        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.POST_NOTIFICATIONS
+                            ) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            onUpdateSettings { it.copy(remindersEnabled = enabled) }
+                        }
+                    }
+                )
+                if (settings.remindersEnabled) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(8 to "8 AM", 12 to "12 PM", 18 to "6 PM", 20 to "8 PM").forEach { (hour, label) ->
+                            val active = settings.reminderHour == hour
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(PillShape)
+                                    .background(
+                                        if (active) RepDuelsColors.Ochre else RepDuelsColors.EspressoElevated
+                                    )
+                                    .clickable {
+                                        onUpdateSettings { it.copy(reminderHour = hour) }
+                                    }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (active) RepDuelsColors.Espresso else RepDuelsColors.Sandstone
+                                )
+                            }
+                        }
+                    }
+                }
                 HorizontalDivider(color = RepDuelsColors.EspressoBorder)
                 ToggleRow(
                     title = "NVIDIA AI Form Coach",
