@@ -34,6 +34,12 @@ enum class Gender(val label: String) {
     OTHER("Other")
 }
 
+data class WeightEntry(
+    val id: String = UUID.randomUUID().toString(),
+    val weightKg: Float,
+    val timestampMs: Long = System.currentTimeMillis()
+)
+
 data class BodyProfile(
     val age: Int,
     val weightKg: Float,
@@ -211,6 +217,12 @@ class RepDuelsRepository(context: Context) {
     private val _bodyProfile = MutableStateFlow(loadBodyProfile())
     val bodyProfile: StateFlow<BodyProfile?> = _bodyProfile.asStateFlow()
 
+    private val _weightLogs = MutableStateFlow(loadWeightLogs())
+    val weightLogs: StateFlow<List<WeightEntry>> = _weightLogs.asStateFlow()
+
+    private val _dietPlan = MutableStateFlow(prefs.getString(KEY_DIET_PLAN, null))
+    val dietPlan: StateFlow<String?> = _dietPlan.asStateFlow()
+
     private val _practiceLogs = MutableStateFlow(loadPracticeLogs())
     val practiceLogs: StateFlow<List<PracticeSessionLog>> = _practiceLogs.asStateFlow()
 
@@ -237,13 +249,66 @@ class RepDuelsRepository(context: Context) {
             gender = gender
         )
         _bodyProfile.value = profile
+        _dietPlan.value = null
         prefs.edit()
             .putInt(KEY_BODY_AGE, profile.age)
             .putFloat(KEY_BODY_WEIGHT, profile.weightKg)
             .putFloat(KEY_BODY_HEIGHT, profile.heightCm)
             .putString(KEY_BODY_GENDER, profile.gender.name)
+            .remove(KEY_DIET_PLAN)
             .apply()
+        logWeight(profile.weightKg)
         return profile
+    }
+
+    fun saveDietPlan(plan: String) {
+        _dietPlan.value = plan
+        prefs.edit().putString(KEY_DIET_PLAN, plan).apply()
+    }
+
+    fun logWeight(weightKg: Float) {
+        val clamped = weightKg.coerceIn(30f, 250f)
+        val entry = WeightEntry(weightKg = clamped)
+        val updated = (listOf(entry) + _weightLogs.value).take(60)
+        _weightLogs.value = updated
+        val arr = JSONArray()
+        for (w in updated) {
+            arr.put(
+                JSONObject()
+                    .put("id", w.id)
+                    .put("weightKg", w.weightKg.toDouble())
+                    .put("timestampMs", w.timestampMs)
+            )
+        }
+        prefs.edit().putString(KEY_WEIGHT_LOGS, arr.toString()).apply()
+        _bodyProfile.value?.let { current ->
+            if (current.weightKg != clamped) {
+                val updatedProf = current.copy(weightKg = clamped)
+                _bodyProfile.value = updatedProf
+                prefs.edit().putFloat(KEY_BODY_WEIGHT, clamped).apply()
+            }
+        }
+    }
+
+    private fun loadWeightLogs(): List<WeightEntry> {
+        val raw = prefs.getString(KEY_WEIGHT_LOGS, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    add(
+                        WeightEntry(
+                            id = o.optString("id", UUID.randomUUID().toString()),
+                            weightKg = o.optDouble("weightKg", 70.0).toFloat(),
+                            timestampMs = o.optLong("timestampMs", 0L)
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     private fun loadBodyProfile(): BodyProfile? {
@@ -926,6 +991,8 @@ class RepDuelsRepository(context: Context) {
         private const val KEY_BODY_WEIGHT = "body_weight_kg"
         private const val KEY_BODY_HEIGHT = "body_height_cm"
         private const val KEY_BODY_GENDER = "body_gender"
+        private const val KEY_WEIGHT_LOGS = "weight_logs"
+        private const val KEY_DIET_PLAN = "saved_diet_plan"
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
     }
 }

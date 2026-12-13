@@ -72,7 +72,38 @@ object NvidiaAiCoach {
         callNim(prompt, key)
     }
 
-    private fun callNim(prompt: String, apiKey: String): Result<String> {
+    suspend fun getPersonalizedDietPlan(
+        age: Int,
+        weightKg: Float,
+        heightCm: Float,
+        genderLabel: String,
+        bmi: Float,
+        targetWeightKg: Float,
+        dailyCalories: Int,
+        slimWeeks: Int,
+        userApiKey: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val key = resolveApiKey(userApiKey)
+        if (key.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("No NVIDIA API key configured"))
+        }
+
+        val targetCal = if (slimWeeks > 0) (dailyCalories - 420).coerceAtLeast(1200) else dailyCalories
+        val proteinG = (weightKg * 1.6f).toInt().coerceIn(60, 220)
+
+        val prompt = buildString {
+            append("Create a practical, clean daily slim-trim diet plan for an athlete: ")
+            append("Gender=$genderLabel, Age=$age, Weight=${weightKg.toInt()}kg, Height=${heightCm.toInt()}cm, ")
+            append("BMI=${String.format(java.util.Locale.US, "%.1f", bmi)}, TargetWeight=${targetWeightKg.toInt()}kg (~$slimWeeks weeks), ")
+            append("DailyCalories=${targetCal}kcal, ProteinTarget=${proteinG}g. ")
+            append("Format concisely with 5 short lines:\n")
+            append("• Breakfast: ...\n• Lunch: ...\n• Snack: ...\n• Dinner: ...\n• Hydration & Tip: ...")
+        }
+
+        callNim(prompt, key, maxTokens = 240)
+    }
+
+    private fun callNim(prompt: String, apiKey: String, maxTokens: Int = 80): Result<String> {
         return try {
             val bodyJson = JSONObject()
                 .put("model", DEFAULT_MODEL)
@@ -82,7 +113,7 @@ object NvidiaAiCoach {
                         .put(JSONObject().put("role", "system").put("content", "Be concise, motivating, and biomechanically accurate."))
                         .put(JSONObject().put("role", "user").put("content", prompt))
                 )
-                .put("max_tokens", 80)
+                .put("max_tokens", maxTokens)
                 .put("temperature", 0.4)
 
             val req = Request.Builder()

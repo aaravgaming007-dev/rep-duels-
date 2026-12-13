@@ -46,6 +46,7 @@ import `fun`.octadevs.repduels.ui.screens.ResultsScreen
 import `fun`.octadevs.repduels.ui.screens.SessionResultData
 import `fun`.octadevs.repduels.ui.screens.SettingsScreen
 import `fun`.octadevs.repduels.ui.screens.SplashScreen
+import `fun`.octadevs.repduels.ui.screens.TrackerScreen
 import `fun`.octadevs.repduels.ui.screens.WorkoutsScreen
 import `fun`.octadevs.repduels.ui.theme.RepDuelsColors
 import `fun`.octadevs.repduels.ui.theme.RepDuelsTheme
@@ -54,6 +55,7 @@ private object Routes {
     const val SPLASH = "splash"
     const val HOME = "home"
     const val WORKOUTS = "workouts"
+    const val TRACKER = "tracker"
     const val DUELS = "duels"
     const val CAMERA = "camera/{type}/{duration}"
     const val DUEL = "duel"
@@ -90,6 +92,8 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
 
     val settings by repository.settings.collectAsState()
     val bodyProfile by repository.bodyProfile.collectAsState()
+    val weightLogs by repository.weightLogs.collectAsState()
+    val savedDietPlan by repository.dietPlan.collectAsState()
     val practiceLogs by repository.practiceLogs.collectAsState()
     val practiceStats by repository.practiceStats.collectAsState()
     val currentUser by repository.currentUser.collectAsState()
@@ -132,14 +136,15 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
 
     val showDock = currentRoute == Routes.HOME ||
         currentRoute == Routes.WORKOUTS ||
+        currentRoute == Routes.TRACKER ||
         currentRoute == Routes.DUELS ||
         currentRoute == Routes.BOARD ||
         currentRoute == Routes.SETTINGS
 
     val selectedTab = when (currentRoute) {
         Routes.WORKOUTS -> NavTab.WORKOUTS
-        Routes.DUELS -> NavTab.DUELS
-        Routes.BOARD -> NavTab.BOARD
+        Routes.TRACKER -> NavTab.TRACKER
+        Routes.DUELS, Routes.BOARD -> NavTab.DUELS
         Routes.SETTINGS -> NavTab.SETTINGS
         else -> NavTab.HOME
     }
@@ -214,6 +219,18 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
                 )
             }
 
+            composable(Routes.TRACKER) {
+                TrackerScreen(
+                    bodyProfile = bodyProfile,
+                    weightLogs = weightLogs,
+                    savedDietPlan = savedDietPlan,
+                    nvidiaApiKey = settings.nvidiaApiKey,
+                    onEditBodyProfile = { showBodyProfileDialog = true },
+                    onLogWeight = { weightKg -> repository.logWeight(weightKg) },
+                    onSaveDietPlan = { plan -> repository.saveDietPlan(plan) }
+                )
+            }
+
             composable(Routes.DUELS) {
                 DuelsScreen(
                     currentUser = currentUser,
@@ -227,7 +244,8 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
                         repository.joinQueue(duration)
                     },
                     onCancelOnlineQueue = { repository.leaveQueue() },
-                    onOpenAuth = { navController.navigate(Routes.AUTH) }
+                    onOpenAuth = { navController.navigate(Routes.AUTH) },
+                    onOpenLeaderboard = { navController.navigate(Routes.BOARD) }
                 )
             }
 
@@ -409,11 +427,11 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
                             popUpTo(Routes.HOME)
                             launchSingleTop = true
                         }
-                        NavTab.DUELS -> navController.navigate(Routes.DUELS) {
+                        NavTab.TRACKER -> navController.navigate(Routes.TRACKER) {
                             popUpTo(Routes.HOME)
                             launchSingleTop = true
                         }
-                        NavTab.BOARD -> navController.navigate(Routes.BOARD) {
+                        NavTab.DUELS -> navController.navigate(Routes.DUELS) {
                             popUpTo(Routes.HOME)
                             launchSingleTop = true
                         }
@@ -427,7 +445,9 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
             )
         }
 
-        if (currentRoute == Routes.HOME && (bodyProfile == null || showBodyProfileDialog)) {
+        if ((currentRoute == Routes.HOME || currentRoute == Routes.TRACKER) &&
+            (bodyProfile == null || showBodyProfileDialog)
+        ) {
             BodyProfileDialog(
                 initialProfile = bodyProfile,
                 canDismiss = bodyProfile != null,

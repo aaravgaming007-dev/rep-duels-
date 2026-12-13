@@ -64,6 +64,7 @@ fun DuelsScreen(
     onStartOnlineQueue: (Int) -> Unit,
     onCancelOnlineQueue: () -> Unit,
     onOpenAuth: () -> Unit,
+    onOpenLeaderboard: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -99,12 +100,19 @@ fun DuelsScreen(
                     }
                 }
 
-                if (currentUser != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GalleryBadge(
-                        text = "${currentUser.elo} ELO",
-                        accentColor = RepDuelsColors.Ochre,
-                        dotColor = RepDuelsColors.Success
+                        text = "BOARD",
+                        accentColor = RepDuelsColors.AlabasterMuted,
+                        modifier = Modifier.clickable { onOpenLeaderboard() }
                     )
+                    if (currentUser != null) {
+                        GalleryBadge(
+                            text = "${currentUser.elo} ELO",
+                            accentColor = RepDuelsColors.Ochre,
+                            dotColor = RepDuelsColors.Success
+                        )
+                    }
                 }
             }
         }

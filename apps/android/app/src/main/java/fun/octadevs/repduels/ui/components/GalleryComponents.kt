@@ -20,9 +20,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.MonitorWeight
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,8 +45,8 @@ import `fun`.octadevs.repduels.ui.theme.RepDuelsColors
 enum class NavTab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Outlined.Home),
     WORKOUTS("Workouts", Icons.Outlined.FitnessCenter),
+    TRACKER("Tracker", Icons.Outlined.MonitorWeight),
     DUELS("Duels", Icons.Outlined.Bolt),
-    BOARD("Board", Icons.Outlined.EmojiEvents),
     SETTINGS("Settings", Icons.Outlined.Settings)
 }
 
