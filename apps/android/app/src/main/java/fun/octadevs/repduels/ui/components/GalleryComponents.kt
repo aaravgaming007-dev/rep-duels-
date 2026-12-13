@@ -19,11 +19,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MonitorWeight
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,8 +46,8 @@ enum class NavTab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Outlined.Home),
     WORKOUTS("Workouts", Icons.Outlined.FitnessCenter),
     TRACKER("Tracker", Icons.Outlined.MonitorWeight),
-    DUELS("Duels", Icons.Outlined.Bolt),
-    SETTINGS("Settings", Icons.Outlined.Settings)
+    COACH("Coach", Icons.Outlined.AutoAwesome),
+    DUELS("Duels", Icons.Outlined.Bolt)
 }
 
 @Composable

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.TrendingUp
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -83,6 +84,7 @@ fun HomeScreen(
     onOpenDuels: () -> Unit,
     onStartExercise: (ExerciseType) -> Unit,
     onOpenAuth: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val greeting = remember {
@@ -182,35 +184,57 @@ fun HomeScreen(
 
                 Spacer(modifier = Modifier.width(10.dp))
 
-                if (currentUser != null) {
-                    GalleryBadge(
-                        text = "${currentUser.rankTitle.uppercase()} · ${currentUser.elo}",
-                        accentColor = RepDuelsColors.Ochre,
-                        dotColor = RepDuelsColors.Success
-                    )
-                } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (currentUser != null) {
+                        GalleryBadge(
+                            text = "${currentUser.rankTitle.uppercase()} · ${currentUser.elo}",
+                            accentColor = RepDuelsColors.Ochre,
+                            dotColor = RepDuelsColors.Success
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .clip(PillShape)
+                                .background(RepDuelsColors.EspressoSurface)
+                                .border(1.dp, RepDuelsColors.EspressoBorder, PillShape)
+                                .clickable { onOpenAuth() }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Person,
+                                    contentDescription = "Sign In",
+                                    tint = RepDuelsColors.Alabaster,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "SIGN IN",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = RepDuelsColors.Alabaster
+                                )
+                            }
+                        }
+                    }
+
                     Box(
                         modifier = Modifier
-                            .clip(PillShape)
+                            .size(34.dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape)
                             .background(RepDuelsColors.EspressoSurface)
-                            .border(1.dp, RepDuelsColors.EspressoBorder, PillShape)
-                            .clickable { onOpenAuth() }
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                            .border(1.dp, RepDuelsColors.EspressoBorder, androidx.compose.foundation.shape.CircleShape)
+                            .clickable { onOpenSettings() },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Outlined.Person,
-                                contentDescription = "Sign In",
-                                tint = RepDuelsColors.Alabaster,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "SIGN IN",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = RepDuelsColors.Alabaster
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = "Settings",
+                            tint = RepDuelsColors.AlabasterMuted,
+                            modifier = Modifier.size(17.dp)
+                        )
                     }
                 }
             }

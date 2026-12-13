@@ -103,18 +103,53 @@ object NvidiaAiCoach {
         callNim(prompt, key, maxTokens = 240)
     }
 
+    suspend fun askDietCoach(
+        question: String,
+        bodyProfileSummary: String,
+        currentDietPlan: String?,
+        history: List<Pair<String, String>>,
+        userApiKey: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val key = resolveApiKey(userApiKey)
+        if (key.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("No NVIDIA API key configured"))
+        }
+
+        val systemContext = buildString {
+            append("You are RepDuels AI Diet & Fitness Coach. Answer the user's diet, nutrition, macro, and workout questions clearly and concisely (max 90 words). ")
+            append("User Profile: $bodyProfileSummary. ")
+            if (!currentDietPlan.isNullOrBlank()) {
+                append("User's Current Diet Plan:\n$currentDietPlan")
+            } else {
+                append("User has not generated a diet plan yet; give practical high-protein, calorie-aware guidance.")
+            }
+        }
+
+        val messages = JSONArray()
+            .put(JSONObject().put("role", "system").put("content", systemContext))
+
+        for ((role, text) in history.takeLast(6)) {
+            messages.put(JSONObject().put("role", role).put("content", text))
+        }
+        messages.put(JSONObject().put("role", "user").put("content", question))
+
+        callNimMessages(messages, key, maxTokens = 220)
+    }
+
     private fun callNim(prompt: String, apiKey: String, maxTokens: Int = 80): Result<String> {
+        val messages = JSONArray()
+            .put(JSONObject().put("role", "system").put("content", "Be concise, motivating, and biomechanically accurate."))
+            .put(JSONObject().put("role", "user").put("content", prompt))
+        return callNimMessages(messages, apiKey, maxTokens)
+    }
+
+    private fun callNimMessages(messages: JSONArray, apiKey: String, maxTokens: Int): Result<String> {
         return try {
             val bodyJson = JSONObject()
                 .put("model", DEFAULT_MODEL)
-                .put(
-                    "messages",
-                    JSONArray()
-                        .put(JSONObject().put("role", "system").put("content", "Be concise, motivating, and biomechanically accurate."))
-                        .put(JSONObject().put("role", "user").put("content", prompt))
-                )
+                .put("messages", messages)
                 .put("max_tokens", maxTokens)
-                .put("temperature", 0.4)
+                .put("temperature", 0.45)
 
             val req = Request.Builder()
                 .url(NIM_ENDPOINT)

@@ -39,6 +39,7 @@ import `fun`.octadevs.repduels.ui.components.FloatingNavDock
 import `fun`.octadevs.repduels.ui.components.NavTab
 import `fun`.octadevs.repduels.ui.screens.AuthScreen
 import `fun`.octadevs.repduels.ui.screens.CameraDuelScreen
+import `fun`.octadevs.repduels.ui.screens.CoachChatScreen
 import `fun`.octadevs.repduels.ui.screens.DuelsScreen
 import `fun`.octadevs.repduels.ui.screens.HomeScreen
 import `fun`.octadevs.repduels.ui.screens.LeaderboardScreen
@@ -56,6 +57,7 @@ private object Routes {
     const val HOME = "home"
     const val WORKOUTS = "workouts"
     const val TRACKER = "tracker"
+    const val COACH = "coach"
     const val DUELS = "duels"
     const val CAMERA = "camera/{type}/{duration}"
     const val DUEL = "duel"
@@ -137,6 +139,7 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
     val showDock = currentRoute == Routes.HOME ||
         currentRoute == Routes.WORKOUTS ||
         currentRoute == Routes.TRACKER ||
+        currentRoute == Routes.COACH ||
         currentRoute == Routes.DUELS ||
         currentRoute == Routes.BOARD ||
         currentRoute == Routes.SETTINGS
@@ -144,8 +147,8 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
     val selectedTab = when (currentRoute) {
         Routes.WORKOUTS -> NavTab.WORKOUTS
         Routes.TRACKER -> NavTab.TRACKER
+        Routes.COACH -> NavTab.COACH
         Routes.DUELS, Routes.BOARD -> NavTab.DUELS
-        Routes.SETTINGS -> NavTab.SETTINGS
         else -> NavTab.HOME
     }
 
@@ -202,7 +205,8 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
                         selectedPushUpType = exercise.toPushUpType()
                         navController.navigate(Routes.cameraExercise(exercise, selectedDurationSeconds))
                     },
-                    onOpenAuth = { navController.navigate(Routes.AUTH) }
+                    onOpenAuth = { navController.navigate(Routes.AUTH) },
+                    onOpenSettings = { navController.navigate(Routes.SETTINGS) }
                 )
             }
 
@@ -228,6 +232,14 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
                     onEditBodyProfile = { showBodyProfileDialog = true },
                     onLogWeight = { weightKg -> repository.logWeight(weightKg) },
                     onSaveDietPlan = { plan -> repository.saveDietPlan(plan) }
+                )
+            }
+
+            composable(Routes.COACH) {
+                CoachChatScreen(
+                    bodyProfile = bodyProfile,
+                    savedDietPlan = savedDietPlan,
+                    nvidiaApiKey = settings.nvidiaApiKey
                 )
             }
 
@@ -398,7 +410,8 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
                     onUpdateSettings = { updater -> repository.updateSettings(updater) },
                     onClearPracticeLogs = { repository.clearPracticeLogs() },
                     onLogout = { repository.logout() },
-                    onOpenAuth = { navController.navigate(Routes.AUTH) }
+                    onOpenAuth = { navController.navigate(Routes.AUTH) },
+                    onOpenSettings = { navController.navigate(Routes.SETTINGS) }
                 )
             }
 
@@ -431,11 +444,11 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
                             popUpTo(Routes.HOME)
                             launchSingleTop = true
                         }
-                        NavTab.DUELS -> navController.navigate(Routes.DUELS) {
+                        NavTab.COACH -> navController.navigate(Routes.COACH) {
                             popUpTo(Routes.HOME)
                             launchSingleTop = true
                         }
-                        NavTab.SETTINGS -> navController.navigate(Routes.SETTINGS) {
+                        NavTab.DUELS -> navController.navigate(Routes.DUELS) {
                             popUpTo(Routes.HOME)
                             launchSingleTop = true
                         }
