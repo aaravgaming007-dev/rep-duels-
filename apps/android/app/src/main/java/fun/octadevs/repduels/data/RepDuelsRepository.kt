@@ -41,6 +41,7 @@ data class WeightEntry(
 )
 
 data class BodyProfile(
+    val name: String = "",
     val age: Int,
     val weightKg: Float,
     val heightCm: Float,
@@ -241,8 +242,15 @@ class RepDuelsRepository(context: Context) {
     private val _duelError = MutableStateFlow<String?>(null)
     val duelError: StateFlow<String?> = _duelError.asStateFlow()
 
-    fun saveBodyProfile(age: Int, weightKg: Float, heightCm: Float, gender: Gender): BodyProfile {
+    fun saveBodyProfile(
+        age: Int,
+        weightKg: Float,
+        heightCm: Float,
+        gender: Gender,
+        name: String = _bodyProfile.value?.name ?: ""
+    ): BodyProfile {
         val profile = BodyProfile(
+            name = name.trim().take(32),
             age = age.coerceIn(13, 99),
             weightKg = weightKg.coerceIn(30f, 250f),
             heightCm = heightCm.coerceIn(120f, 230f),
@@ -251,6 +259,7 @@ class RepDuelsRepository(context: Context) {
         _bodyProfile.value = profile
         _dietPlan.value = null
         prefs.edit()
+            .putString(KEY_BODY_NAME, profile.name)
             .putInt(KEY_BODY_AGE, profile.age)
             .putFloat(KEY_BODY_WEIGHT, profile.weightKg)
             .putFloat(KEY_BODY_HEIGHT, profile.heightCm)
@@ -259,6 +268,23 @@ class RepDuelsRepository(context: Context) {
             .apply()
         logWeight(profile.weightKg)
         return profile
+    }
+
+    fun updateAthleteName(name: String) {
+        val trimmed = name.trim().take(32)
+        prefs.edit().putString(KEY_BODY_NAME, trimmed).apply()
+        val current = _bodyProfile.value
+        if (current != null) {
+            _bodyProfile.value = current.copy(name = trimmed)
+        } else {
+            _bodyProfile.value = BodyProfile(
+                name = trimmed,
+                age = 22,
+                weightKg = 74f,
+                heightCm = 175f,
+                gender = Gender.MALE
+            )
+        }
     }
 
     fun saveDietPlan(plan: String) {
@@ -313,12 +339,13 @@ class RepDuelsRepository(context: Context) {
 
     private fun loadBodyProfile(): BodyProfile? {
         if (!prefs.contains(KEY_BODY_AGE)) return null
+        val name = prefs.getString(KEY_BODY_NAME, "") ?: ""
         val age = prefs.getInt(KEY_BODY_AGE, 22)
         val weight = prefs.getFloat(KEY_BODY_WEIGHT, 72f)
         val height = prefs.getFloat(KEY_BODY_HEIGHT, 175f)
         val genderName = prefs.getString(KEY_BODY_GENDER, Gender.MALE.name)
         val gender = runCatching { Gender.valueOf(genderName ?: "") }.getOrDefault(Gender.MALE)
-        return BodyProfile(age = age, weightKg = weight, heightCm = height, gender = gender)
+        return BodyProfile(name = name, age = age, weightKg = weight, heightCm = height, gender = gender)
     }
 
     fun getAuthToken(): String? = prefs.getString(KEY_AUTH_TOKEN, null)
@@ -987,6 +1014,7 @@ class RepDuelsRepository(context: Context) {
         private const val KEY_AUTH_TOKEN = "auth_token"
         private const val KEY_USER_JSON = "user_json"
         private const val KEY_PRACTICE_LOGS = "practice_logs"
+        private const val KEY_BODY_NAME = "body_name"
         private const val KEY_BODY_AGE = "body_age"
         private const val KEY_BODY_WEIGHT = "body_weight_kg"
         private const val KEY_BODY_HEIGHT = "body_height_cm"

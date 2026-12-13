@@ -67,11 +67,14 @@ fun TrackerScreen(
     savedDietPlan: String?,
     nvidiaApiKey: String,
     onEditBodyProfile: () -> Unit,
+    onUpdateAthleteName: (String) -> Unit = {},
     onLogWeight: (Float) -> Unit,
     onSaveDietPlan: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
+    var nameInput by remember(bodyProfile?.name) { mutableStateOf(bodyProfile?.name ?: "") }
+    var nameSaved by remember { mutableStateOf(false) }
     var weightInput by remember(bodyProfile?.weightKg) {
         mutableStateOf(
             bodyProfile?.weightKg?.let { String.format(Locale.US, "%.1f", it) } ?: "74.0"
@@ -196,6 +199,63 @@ fun TrackerScreen(
             bodyProfile.dailyMaintenanceCalories()
         }
         val proteinTargetG = (bodyProfile.weightKg * 1.6f).roundToInt().coerceIn(60, 220)
+
+        // Athlete Name Box
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(RepDuelsColors.EspressoSurface)
+                    .border(1.dp, RepDuelsColors.EspressoBorder, RoundedCornerShape(22.dp))
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("ATHLETE NAME", style = MaterialTheme.typography.labelSmall, color = RepDuelsColors.AlabasterMuted)
+                    if (nameSaved) {
+                        GalleryBadge(text = "SAVED", accentColor = RepDuelsColors.Success)
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = nameInput,
+                        onValueChange = {
+                            nameInput = it.take(32)
+                            nameSaved = false
+                        },
+                        placeholder = { Text("Enter your name") },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = RepDuelsColors.PrimaryVermilion,
+                            unfocusedBorderColor = RepDuelsColors.EspressoBorder,
+                            focusedTextColor = RepDuelsColors.Alabaster,
+                            unfocusedTextColor = RepDuelsColors.Alabaster
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            onUpdateAthleteName(nameInput)
+                            nameSaved = true
+                        },
+                        shape = PillShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = RepDuelsColors.PrimaryVermilion),
+                        modifier = Modifier.height(52.dp)
+                    ) {
+                        Text("SAVE", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+        }
 
         // Slim Timeline & Metrics Card
         item {

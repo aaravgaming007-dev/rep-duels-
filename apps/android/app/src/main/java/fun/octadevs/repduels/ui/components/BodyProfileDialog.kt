@@ -45,8 +45,9 @@ fun BodyProfileDialog(
     initialProfile: BodyProfile?,
     canDismiss: Boolean,
     onDismiss: () -> Unit,
-    onSave: (age: Int, weightKg: Float, heightCm: Float, gender: Gender) -> Unit
+    onSave: (name: String, age: Int, weightKg: Float, heightCm: Float, gender: Gender) -> Unit
 ) {
+    var nameText by remember(initialProfile) { mutableStateOf(initialProfile?.name ?: "") }
     var gender by remember(initialProfile) { mutableStateOf(initialProfile?.gender ?: Gender.MALE) }
     var ageText by remember(initialProfile) { mutableStateOf((initialProfile?.age ?: 22).toString()) }
     var weightText by remember(initialProfile) {
@@ -107,6 +108,17 @@ fun BodyProfileDialog(
                     color = RepDuelsColors.AlabasterMuted
                 )
             }
+
+            // Athlete Name
+            OutlinedTextField(
+                value = nameText,
+                onValueChange = { nameText = it.take(32) },
+                label = { Text("Your Name") },
+                placeholder = { Text("e.g. Aarav") },
+                singleLine = true,
+                colors = fieldColors,
+                modifier = Modifier.fillMaxWidth()
+            )
 
             // Gender Selector
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -218,7 +230,7 @@ fun BodyProfileDialog(
                     Spacer(modifier = Modifier.width(8.dp))
                 }
                 Button(
-                    onClick = { onSave(parsedAge, parsedWeight, parsedHeight, gender) },
+                    onClick = { onSave(nameText.trim(), parsedAge, parsedWeight, parsedHeight, gender) },
                     shape = PillShape,
                     colors = ButtonDefaults.buttonColors(containerColor = RepDuelsColors.PrimaryVermilion),
                     modifier = if (!canDismiss) Modifier.fillMaxWidth() else Modifier

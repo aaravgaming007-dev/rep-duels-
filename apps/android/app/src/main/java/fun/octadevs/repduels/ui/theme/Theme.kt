@@ -57,26 +57,27 @@ private val RepDuelsDarkColorScheme = darkColorScheme(
 
 val RepDuelsTypography = Typography(
     displayLarge = TextStyle(
-        fontFamily = FontFamily.Serif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 44.sp,
-        lineHeight = 48.sp,
-        letterSpacing = (-1.0).sp,
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Black,
+        fontSize = 42.sp,
+        lineHeight = 46.sp,
+        letterSpacing = (-0.8).sp,
         color = RepDuelsColors.Alabaster
     ),
     displayMedium = TextStyle(
-        fontFamily = FontFamily.Serif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 32.sp,
-        lineHeight = 36.sp,
-        letterSpacing = (-0.5).sp,
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 30.sp,
+        lineHeight = 34.sp,
+        letterSpacing = (-0.4).sp,
         color = RepDuelsColors.Alabaster
     ),
     headlineMedium = TextStyle(
-        fontFamily = FontFamily.Serif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 24.sp,
-        lineHeight = 30.sp,
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 23.sp,
+        lineHeight = 28.sp,
+        letterSpacing = (-0.2).sp,
         color = RepDuelsColors.Alabaster
     ),
     titleLarge = TextStyle(

@@ -230,6 +230,7 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
                     savedDietPlan = savedDietPlan,
                     nvidiaApiKey = settings.nvidiaApiKey,
                     onEditBodyProfile = { showBodyProfileDialog = true },
+                    onUpdateAthleteName = { name -> repository.updateAthleteName(name) },
                     onLogWeight = { weightKg -> repository.logWeight(weightKg) },
                     onSaveDietPlan = { plan -> repository.saveDietPlan(plan) }
                 )
@@ -464,8 +465,8 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
                 initialProfile = bodyProfile,
                 canDismiss = bodyProfile != null,
                 onDismiss = { showBodyProfileDialog = false },
-                onSave = { age, weightKg, heightCm, gender ->
-                    repository.saveBodyProfile(age, weightKg, heightCm, gender)
+                onSave = { name, age, weightKg, heightCm, gender ->
+                    repository.saveBodyProfile(age, weightKg, heightCm, gender, name = name)
                     showBodyProfileDialog = false
                 }
             )

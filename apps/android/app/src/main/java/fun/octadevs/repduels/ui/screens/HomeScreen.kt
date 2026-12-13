@@ -174,7 +174,9 @@ fun HomeScreen(
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = currentUser?.username?.uppercase() ?: "ATHLETE HUB",
+                        text = currentUser?.username?.uppercase()
+                            ?: bodyProfile?.name?.takeIf { it.isNotBlank() }?.uppercase()
+                            ?: "ATHLETE HUB",
                         style = MaterialTheme.typography.headlineMedium,
                         color = RepDuelsColors.Alabaster,
                         maxLines = 1,

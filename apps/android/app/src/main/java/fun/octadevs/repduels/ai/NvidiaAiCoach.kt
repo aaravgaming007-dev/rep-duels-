@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit
 
 object NvidiaAiCoach {
     private const val NIM_ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions"
-    private const val DEFAULT_MODEL = "meta/llama-3.1-8b-instruct"
+    private const val DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -145,11 +145,13 @@ object NvidiaAiCoach {
 
     private fun callNimMessages(messages: JSONArray, apiKey: String, maxTokens: Int): Result<String> {
         return try {
+            val effectiveMaxTokens = maxTokens.coerceAtLeast(320)
             val bodyJson = JSONObject()
                 .put("model", DEFAULT_MODEL)
                 .put("messages", messages)
-                .put("max_tokens", maxTokens)
+                .put("max_tokens", effectiveMaxTokens)
                 .put("temperature", 0.45)
+                .put("chat_template_kwargs", JSONObject().put("enable_thinking", false))
 
             val req = Request.Builder()
                 .url(NIM_ENDPOINT)
