@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import `fun`.octadevs.repduels.R
 import `fun`.octadevs.repduels.cv.ExerciseType
 import `fun`.octadevs.repduels.data.AuthUser
+import `fun`.octadevs.repduels.data.BodyProfile
 import `fun`.octadevs.repduels.data.OnlineMatchSummary
 import `fun`.octadevs.repduels.data.PracticeSessionLog
 import `fun`.octadevs.repduels.data.PracticeStats
@@ -73,6 +74,8 @@ private data class DailyVolumePoint(
 @Composable
 fun HomeScreen(
     currentUser: AuthUser?,
+    bodyProfile: BodyProfile? = null,
+    onEditBodyProfile: () -> Unit = {},
     practiceStats: PracticeStats,
     practiceLogs: List<PracticeSessionLog>,
     recentOnlineMatches: List<OnlineMatchSummary>,
@@ -209,6 +212,53 @@ fun HomeScreen(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        // Body Profile & Slim Goal Estimate Card
+        if (bodyProfile != null) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(RepDuelsColors.EspressoSurface)
+                        .border(1.dp, RepDuelsColors.Success.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                        .clickable { onEditBodyProfile() }
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "SLIM TIMELINE ESTIMATE",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = RepDuelsColors.Success
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = bodyProfile.timelineHeadline(),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = RepDuelsColors.Alabaster
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = String.format(
+                                Locale.US,
+                                "%s · %dy · %.0fkg · %.0fcm · BMI %.1f",
+                                bodyProfile.gender.label,
+                                bodyProfile.age,
+                                bodyProfile.weightKg,
+                                bodyProfile.heightCm,
+                                bodyProfile.bmi()
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = RepDuelsColors.AlabasterMuted
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    GalleryBadge(text = "EDIT", accentColor = RepDuelsColors.Ochre)
                 }
             }
         }

@@ -24,6 +24,64 @@ import java.net.URI
 import java.util.Calendar
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+enum class Gender(val label: String) {
+    MALE("Male"),
+    FEMALE("Female"),
+    OTHER("Other")
+}
+
+data class BodyProfile(
+    val age: Int,
+    val weightKg: Float,
+    val heightCm: Float,
+    val gender: Gender
+) {
+    fun bmi(): Float {
+        val hM = (heightCm / 100f).coerceAtLeast(1.0f)
+        return weightKg / (hM * hM)
+    }
+
+    fun targetLeanWeightKg(): Float {
+        val hM = (heightCm / 100f).coerceAtLeast(1.0f)
+        val targetBmi = when (gender) {
+            Gender.MALE -> 22.0f
+            Gender.FEMALE -> 21.0f
+            Gender.OTHER -> 21.5f
+        }
+        return (targetBmi * hM * hM).coerceAtMost(weightKg)
+    }
+
+    fun dailyMaintenanceCalories(): Int {
+        // Mifflin-St Jeor BMR * 1.45 (moderately active)
+        val genderOffset = when (gender) {
+            Gender.MALE -> 5f
+            Gender.FEMALE -> -161f
+            Gender.OTHER -> -78f
+        }
+        val bmr = 10f * weightKg + 6.25f * heightCm - 5f * age + genderOffset
+        return (bmr * 1.45f).roundToInt().coerceAtLeast(1200)
+    }
+
+    fun estimatedSlimWeeks(): Int {
+        val excessKg = (weightKg - targetLeanWeightKg()).coerceAtLeast(0f)
+        if (excessKg < 0.8f) return 0
+        // Safe sustainable pace ~0.55 kg/week with RepDuels workouts + 450 kcal daily deficit
+        return ceil(excessKg / 0.55f).toInt().coerceIn(2, 52)
+    }
+
+    fun timelineHeadline(): String {
+        val weeks = estimatedSlimWeeks()
+        return if (weeks == 0) {
+            "Lean Athletic Zone · Maintain & Build"
+        } else {
+            "~$weeks Weeks to Lean Target (${targetLeanWeightKg().roundToInt()} kg)"
+        }
+    }
+}
 
 data class AppSettings(
     val sensitivity: Sensitivity = Sensitivity.BALANCED,
@@ -150,6 +208,9 @@ class RepDuelsRepository(context: Context) {
     private val _settings = MutableStateFlow(loadSettings())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
+    private val _bodyProfile = MutableStateFlow(loadBodyProfile())
+    val bodyProfile: StateFlow<BodyProfile?> = _bodyProfile.asStateFlow()
+
     private val _practiceLogs = MutableStateFlow(loadPracticeLogs())
     val practiceLogs: StateFlow<List<PracticeSessionLog>> = _practiceLogs.asStateFlow()
 
@@ -167,6 +228,33 @@ class RepDuelsRepository(context: Context) {
 
     private val _duelError = MutableStateFlow<String?>(null)
     val duelError: StateFlow<String?> = _duelError.asStateFlow()
+
+    fun saveBodyProfile(age: Int, weightKg: Float, heightCm: Float, gender: Gender): BodyProfile {
+        val profile = BodyProfile(
+            age = age.coerceIn(13, 99),
+            weightKg = weightKg.coerceIn(30f, 250f),
+            heightCm = heightCm.coerceIn(120f, 230f),
+            gender = gender
+        )
+        _bodyProfile.value = profile
+        prefs.edit()
+            .putInt(KEY_BODY_AGE, profile.age)
+            .putFloat(KEY_BODY_WEIGHT, profile.weightKg)
+            .putFloat(KEY_BODY_HEIGHT, profile.heightCm)
+            .putString(KEY_BODY_GENDER, profile.gender.name)
+            .apply()
+        return profile
+    }
+
+    private fun loadBodyProfile(): BodyProfile? {
+        if (!prefs.contains(KEY_BODY_AGE)) return null
+        val age = prefs.getInt(KEY_BODY_AGE, 22)
+        val weight = prefs.getFloat(KEY_BODY_WEIGHT, 72f)
+        val height = prefs.getFloat(KEY_BODY_HEIGHT, 175f)
+        val genderName = prefs.getString(KEY_BODY_GENDER, Gender.MALE.name)
+        val gender = runCatching { Gender.valueOf(genderName ?: "") }.getOrDefault(Gender.MALE)
+        return BodyProfile(age = age, weightKg = weight, heightCm = height, gender = gender)
+    }
 
     fun getAuthToken(): String? = prefs.getString(KEY_AUTH_TOKEN, null)
 
@@ -712,8 +800,7 @@ class RepDuelsRepository(context: Context) {
             preferredDurationSeconds = prefs.getInt(KEY_DURATION, 60),
             preferredPushUpType = runCatching { PushUpType.valueOf(typeName ?: "") }.getOrDefault(PushUpType.NORMAL),
             preferredExerciseType = runCatching { ExerciseType.valueOf(exName ?: "") }.getOrDefault(ExerciseType.NORMAL_PUSHUP),
-            serverUrl = prefs.getString(KEY_SERVER_URL, AppSettings.DEFAULT_SERVER_URL)
-                ?: AppSettings.DEFAULT_SERVER_URL,
+            serverUrl = AppSettings.DEFAULT_SERVER_URL,
             aiCoachEnabled = prefs.getBoolean(KEY_AI_COACH, true),
             nvidiaApiKey = prefs.getString(KEY_NVIDIA_KEY, "") ?: ""
         )
@@ -835,6 +922,10 @@ class RepDuelsRepository(context: Context) {
         private const val KEY_AUTH_TOKEN = "auth_token"
         private const val KEY_USER_JSON = "user_json"
         private const val KEY_PRACTICE_LOGS = "practice_logs"
+        private const val KEY_BODY_AGE = "body_age"
+        private const val KEY_BODY_WEIGHT = "body_weight_kg"
+        private const val KEY_BODY_HEIGHT = "body_height_cm"
+        private const val KEY_BODY_GENDER = "body_gender"
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
     }
 }

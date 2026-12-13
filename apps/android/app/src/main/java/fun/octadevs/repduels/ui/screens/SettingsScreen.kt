@@ -68,7 +68,6 @@ fun SettingsScreen(
     onOpenAuth: () -> Unit
 ) {
     val uriHandler = LocalUriHandler.current
-    var serverUrlInput by remember(settings.serverUrl) { mutableStateOf(settings.serverUrl) }
     var nvidiaKeyInput by remember(settings.nvidiaApiKey) { mutableStateOf(settings.nvidiaApiKey) }
     var savedNotice by remember { mutableStateOf(false) }
 
@@ -266,7 +265,7 @@ fun SettingsScreen(
             }
         }
 
-        // Backend Server URL & Account
+        // Account & Data Management
         item {
             Column(
                 modifier = Modifier
@@ -277,46 +276,7 @@ fun SettingsScreen(
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("BACKEND SERVER URL", style = MaterialTheme.typography.labelSmall)
-                OutlinedTextField(
-                    value = serverUrlInput,
-                    onValueChange = {
-                        serverUrlInput = it
-                        savedNotice = false
-                    },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = RepDuelsColors.PrimaryVermilion,
-                        unfocusedBorderColor = RepDuelsColors.EspressoBorder,
-                        focusedTextColor = RepDuelsColors.Alabaster,
-                        unfocusedTextColor = RepDuelsColors.Alabaster
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (savedNotice) {
-                        GalleryBadge(text = "SAVED", accentColor = RepDuelsColors.Success)
-                    } else {
-                        Spacer(modifier = Modifier.width(1.dp))
-                    }
-                    Button(
-                        onClick = {
-                            val trimmed = serverUrlInput.trim().ifBlank { AppSettings.DEFAULT_SERVER_URL }
-                            onUpdateSettings { it.copy(serverUrl = trimmed) }
-                            savedNotice = true
-                        },
-                        shape = PillShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = RepDuelsColors.PrimaryVermilion)
-                    ) {
-                        Text("SAVE URL", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-
-                HorizontalDivider(color = RepDuelsColors.EspressoBorder)
+                Text("ACCOUNT & DATA", style = MaterialTheme.typography.labelSmall)
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),

@@ -34,6 +34,7 @@ import `fun`.octadevs.repduels.cv.PushUpType
 import `fun`.octadevs.repduels.data.DuelConnectionState
 import `fun`.octadevs.repduels.data.OnlineMatchSummary
 import `fun`.octadevs.repduels.data.RepDuelsRepository
+import `fun`.octadevs.repduels.ui.components.BodyProfileDialog
 import `fun`.octadevs.repduels.ui.components.FloatingNavDock
 import `fun`.octadevs.repduels.ui.components.NavTab
 import `fun`.octadevs.repduels.ui.screens.AuthScreen
@@ -88,6 +89,7 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
     val currentRoute = backStackEntry?.destination?.route
 
     val settings by repository.settings.collectAsState()
+    val bodyProfile by repository.bodyProfile.collectAsState()
     val practiceLogs by repository.practiceLogs.collectAsState()
     val practiceStats by repository.practiceStats.collectAsState()
     val currentUser by repository.currentUser.collectAsState()
@@ -100,6 +102,7 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
     var selectedDurationSeconds by remember { mutableIntStateOf(settings.preferredDurationSeconds) }
     var recentOnlineMatches by remember { mutableStateOf<List<OnlineMatchSummary>>(emptyList()) }
     var lastSessionResult by remember { mutableStateOf<SessionResultData?>(null) }
+    var showBodyProfileDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(settings.preferredDurationSeconds) {
         selectedDurationSeconds = settings.preferredDurationSeconds
@@ -172,6 +175,8 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
             composable(Routes.HOME) {
                 HomeScreen(
                     currentUser = currentUser,
+                    bodyProfile = bodyProfile,
+                    onEditBodyProfile = { showBodyProfileDialog = true },
                     practiceStats = practiceStats,
                     practiceLogs = practiceLogs,
                     recentOnlineMatches = recentOnlineMatches,
@@ -419,6 +424,18 @@ private fun RepDuelsApp(repository: RepDuelsRepository) {
                     }
                 },
                 modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
+
+        if (currentRoute == Routes.HOME && (bodyProfile == null || showBodyProfileDialog)) {
+            BodyProfileDialog(
+                initialProfile = bodyProfile,
+                canDismiss = bodyProfile != null,
+                onDismiss = { showBodyProfileDialog = false },
+                onSave = { age, weightKg, heightCm, gender ->
+                    repository.saveBodyProfile(age, weightKg, heightCm, gender)
+                    showBodyProfileDialog = false
+                }
             )
         }
     }
